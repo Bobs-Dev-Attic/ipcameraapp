@@ -16,7 +16,8 @@ class DiscoveryTest {
 
     @Test
     fun limitsLargeNetworksAndHandlesSmallOnes() {
-        assertEquals(253, subnetHosts("10.0.5.9", 16).size)
+        assertEquals(1021, subnetHosts("10.0.5.9", 16).size)
+        assertEquals("10.0.4.1", subnetHosts("10.0.5.9", 16).first())
         assertEquals(listOf("10.0.0.2"), subnetHosts("10.0.0.1", 30))
     }
 
