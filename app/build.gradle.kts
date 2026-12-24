@@ -1,0 +1,66 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.bobsdevattic.ipcamera"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.bobsdevattic.ipcamera"
+        minSdk = 26
+        // Targeting 37+ requires requesting the local network permission at runtime.
+        targetSdk = 36
+        // CI passes -PversionCode so each release is newer than the one before.
+        val build = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
+        buildConfigField("String", "UPDATE_REPO", "\"bobs-dev-attic/ipcameraapp\"")
+    }
+
+    // Android only installs an update signed with the same key as the installed app.
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "ipcamera"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+        buildTypes {
+            getByName("release") { signingConfig = signingConfigs.getByName("release") }
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.androidx.core)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.compose)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.rtsp)
+    implementation(libs.media3.ui)
+    testImplementation(libs.junit)
+}

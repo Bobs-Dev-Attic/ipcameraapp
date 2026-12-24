@@ -1,0 +1,88 @@
+package com.bobsdevattic.ipcamera
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface { App() }
+            }
+        }
+    }
+}
+
+private enum class Screen { LIST, EDIT, LIVE, UPDATES }
+
+@Composable
+private fun App() {
+    val context = LocalContext.current
+    val store = remember { CameraStore(context.applicationContext) }
+    val updater = remember { Updater(context.applicationContext) }
+    var cameras by remember { mutableStateOf(store.load()) }
+    var screen by rememberSaveable { mutableStateOf(Screen.LIST) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = cameras.find { it.id == selectedId }
+
+    fun update(newList: List<Camera>) {
+        cameras = newList
+        store.save(newList)
+    }
+
+    fun open(target: Screen, camera: Camera?) {
+        selectedId = camera?.id
+        screen = target
+    }
+
+    BackHandler(enabled = screen != Screen.LIST) { open(Screen.LIST, null) }
+
+    when {
+        screen == Screen.EDIT -> CameraEditScreen(
+            camera = selected,
+            onSave = { camera ->
+                update(
+                    if (selected == null) cameras + camera
+                    else cameras.map { if (it.id == camera.id) camera else it },
+                )
+                open(Screen.LIST, null)
+            },
+            onDelete = {
+                update(cameras.filterNot { it.id == selectedId })
+                open(Screen.LIST, null)
+            },
+            onCancel = { open(Screen.LIST, null) },
+        )
+
+        screen == Screen.LIVE && selected != null -> LiveViewScreen(
+            camera = selected,
+            onBack = { open(Screen.LIST, null) },
+        )
+
+        screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
+
+        else -> CameraListScreen(
+            updater = updater,
+            onUpdates = { open(Screen.UPDATES, null) },
+            cameras = cameras,
+            onAdd = { open(Screen.EDIT, null) },
+            onView = { open(Screen.LIVE, it) },
+            onEdit = { open(Screen.EDIT, it) },
+        )
+    }
+}
