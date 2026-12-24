@@ -60,7 +60,7 @@ class Updater(private val context: Context) {
                 ).use { JSONObject(it.reader().readText()) }
                 val latest = buildNumber(release.getString("tag_name"))
                 if (latest == null || latest <= BuildConfig.VERSION_CODE) {
-                    status = "Up to date (${BuildConfig.VERSION_NAME})."
+                    status = "Up to date."
                     return@withContext
                 }
                 if (!context.packageManager.canRequestPackageInstalls()) {

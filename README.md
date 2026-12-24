@@ -31,6 +31,11 @@ Needs JDK 17 or newer and the Android SDK (platform 36).
 
 The APK is written to `app/build/outputs/apk/debug/`.
 
+## Versioning
+
+`version.properties` holds the version shown in the app, and [CHANGELOG.md](CHANGELOG.md) records what
+changed in each one. The build number after it comes from CI and is what the updater compares.
+
 ## Releases and auto-update
 
 Each push to `main` builds a signed APK and publishes it as a release (`.github/workflows/build.yml`).

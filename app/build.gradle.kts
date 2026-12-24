@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// The version people see. Bump it and add a CHANGELOG.md entry with every update.
+val appVersion = rootProject.file("version.properties").readLines()
+    .first { it.startsWith("versionName=") }
+    .substringAfter('=')
+    .trim()
+
 android {
     namespace = "com.bobsdevattic.ipcamera"
     compileSdk = 36
@@ -13,10 +19,10 @@ android {
         minSdk = 26
         // Targeting 37+ requires requesting the local network permission at runtime.
         targetSdk = 36
-        // CI passes -PversionCode so each release is newer than the one before.
+        // CI passes -PversionCode, the build number the updater compares, so it always increases.
         val build = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionCode = build
-        versionName = "0.1.$build"
+        versionName = appVersion
         buildConfigField("String", "UPDATE_REPO", "\"bobs-dev-attic/ipcameraapp\"")
     }
 

@@ -38,7 +38,10 @@ fun CameraListScreen(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Cameras", style = MaterialTheme.typography.headlineMedium)
+        Column {
+            Text("Cameras", style = MaterialTheme.typography.headlineMedium)
+            Text(versionLabel, style = MaterialTheme.typography.bodySmall)
+        }
         if (cameras.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text("No cameras yet. Add one to start watching.")

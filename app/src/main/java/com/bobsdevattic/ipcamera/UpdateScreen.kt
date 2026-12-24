@@ -41,7 +41,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("App updates", style = MaterialTheme.typography.headlineMedium)
-        Text("Installed version ${BuildConfig.VERSION_NAME}")
+        Text(versionLabel)
         Text(
             "Use a fine-grained GitHub token limited to ${BuildConfig.UPDATE_REPO}, " +
                 "with read-only Contents access.",
