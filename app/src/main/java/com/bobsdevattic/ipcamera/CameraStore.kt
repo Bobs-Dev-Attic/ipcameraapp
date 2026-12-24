@@ -36,6 +36,8 @@ class CameraStore(context: Context) {
                 detectThreshold = json.optDouble("detectThreshold", Camera.DEFAULT_THRESHOLD.toDouble()).toFloat(),
                 detectMax = json.optInt("detectMax", 10),
                 detectRate = json.optInt("detectRate", 5),
+                detectCount = CountPosition.entries.find { it.name == json.optString("detectCount") }
+                    ?: CountPosition.TOP_LEFT,
                 detectGroups = json.optString("detectGroups").split(',')
                     .mapNotNull { name -> ObjectGroup.entries.find { it.name == name } }
                     .toSet(),
@@ -70,6 +72,7 @@ class CameraStore(context: Context) {
                     .put("detectThreshold", it.detectThreshold.toDouble())
                     .put("detectMax", it.detectMax)
                     .put("detectRate", it.detectRate)
+                    .put("detectCount", it.detectCount.name)
                     .put("detectGroups", it.detectGroups.joinToString(",") { group -> group.name }),
             )
         }

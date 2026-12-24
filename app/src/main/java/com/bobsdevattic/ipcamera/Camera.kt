@@ -40,6 +40,7 @@ data class Camera(
     val detectRate: Int = 5,
     /** Empty means everything the model knows. */
     val detectGroups: Set<ObjectGroup> = emptySet(),
+    val detectCount: CountPosition = CountPosition.TOP_LEFT,
 ) {
     /** Only what affects the connection, so that changing anything else does not interrupt the video. */
     val connection: Camera
@@ -132,4 +133,13 @@ enum class CameraBrand(val label: String, val defaultName: String) {
 enum class StreamType(val subtype: Int, val label: String) {
     MAIN(0, "Main (HD)"),
     SUB(1, "Sub (SD)"),
+}
+
+/** Where the number of detected objects is shown over the picture. */
+enum class CountPosition(val label: String) {
+    TOP_LEFT("Upper left"),
+    TOP_RIGHT("Upper right"),
+    BOTTOM_LEFT("Lower left"),
+    BOTTOM_RIGHT("Lower right"),
+    HIDDEN("Hidden"),
 }

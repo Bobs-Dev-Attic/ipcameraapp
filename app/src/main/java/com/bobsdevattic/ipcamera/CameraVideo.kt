@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -186,13 +187,30 @@ fun CameraVideo(
             if (detect) detections?.let { DetectionBoxes(it) }
         }
         if (detect) {
-            val summary = detectionProblem ?: detections?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
+            // A problem is always shown, even with the count hidden.
+            val summary = detectionProblem ?: detections
+                ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
+                ?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
             if (summary != null) {
                 Text(
                     summary,
                     color = Color.White,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(8.dp),
+                    modifier = Modifier
+                        .align(
+                            when (camera.detectCount) {
+                                CountPosition.TOP_LEFT, CountPosition.HIDDEN -> Alignment.TopStart
+                                CountPosition.TOP_RIGHT -> Alignment.TopEnd
+                                CountPosition.BOTTOM_LEFT -> Alignment.BottomStart
+                                CountPosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+                            },
+                        )
+                        .safeDrawingPadding()
+                        // In full screen the upper corners start below the row of buttons.
+                        .padding(top = if (preview) 0.dp else 48.dp)
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }
