@@ -55,6 +55,8 @@ fun CameraVideo(
     camera: Camera,
     stream: StreamType,
     modifier: Modifier = Modifier,
+    /** Applied to the picture only, not to the status messages over it. */
+    videoModifier: Modifier = Modifier,
     muted: Boolean = true,
     preview: Boolean = false,
     /** Called once a second with what the player reports, when wanted. */
@@ -148,7 +150,7 @@ fun CameraVideo(
 
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = videoModifier.fillMaxSize(),
             factory = { LayoutInflater.from(it).inflate(R.layout.player_view, null) as PlayerView },
             update = { it.player = player },
         )

@@ -1,5 +1,14 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +38,7 @@ fun CameraListScreen(
     onUpdates: () -> Unit,
     cameras: List<Camera>,
     onAdd: () -> Unit,
+    onFind: () -> Unit,
     onView: (Camera) -> Unit,
     onEdit: (Camera) -> Unit,
 ) {
@@ -40,13 +49,33 @@ fun CameraListScreen(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column {
-            Text("Cameras", style = MaterialTheme.typography.headlineMedium)
-            Text(versionLabel, style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text("Cameras", style = MaterialTheme.typography.headlineMedium)
+                Text(versionLabel, style = MaterialTheme.typography.bodySmall)
+            }
+            Box {
+                var open by remember { mutableStateOf(false) }
+                IconButton(onClick = { open = true }) {
+                    Icon(painterResource(R.drawable.ic_more), contentDescription = "Menu")
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    listOf("Add camera" to onAdd, "Find cameras" to onFind, "App updates" to onUpdates)
+                        .forEach { (label, action) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    open = false
+                                    action()
+                                },
+                            )
+                        }
+                }
+            }
         }
         if (cameras.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("No cameras yet. Add one to start watching.")
+                Text("No cameras yet. Use the menu at the top right to find or add one.")
             }
         } else {
             // Only the cards on screen play, each on the lighter sub stream.
@@ -75,7 +104,5 @@ fun CameraListScreen(
             }
         }
         updater.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        TextButton(onClick = onUpdates) { Text("App updates") }
-        Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Text("Add camera") }
     }
 }

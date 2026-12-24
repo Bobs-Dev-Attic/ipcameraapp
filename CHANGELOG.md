@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.3.0 - 2026-12-24
+
+- Add camera, Find cameras and App updates are in a menu at the top right
+- Pinch or double-tap to zoom the full-screen view
+- Find cameras on the local network (ONVIF discovery and a scan of the RTSP port)
+
 ## 0.2.0 - 2026-12-24
 
 - The camera list shows a live, silent preview of each camera on screen
