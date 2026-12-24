@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.10.0 - 2026-12-24
+
+- The detection count moved to the upper left, and the Detect tab can put it in any corner or hide it
+
 ## 0.9.0 - 2026-12-24
 
 - Recordings screen: browse the camera's memory card by day and play recordings (Lorex/Dahua and Reolink)

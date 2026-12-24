@@ -3,6 +3,7 @@ package com.bobsdevattic.ipcamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -286,6 +287,9 @@ private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
     Choice("Frames checked per second", listOf(1, 2, 5, 10).map { "$it" to it }, draft.detectRate) {
         onDraft(draft.copy(detectRate = it))
     }
+    Choice("Show the count", CountPosition.entries.map { it.label to it }, draft.detectCount) {
+        onDraft(draft.copy(detectCount = it))
+    }
     Text("Look for (all off means everything)")
     ObjectGroup.entries.forEach { group ->
         Toggle(group.label, group in draft.detectGroups) { on ->
@@ -341,7 +345,7 @@ private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit)
 @Composable
 private fun <T> Choice(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Text(label)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (text, value) ->
             FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(text) })
         }
