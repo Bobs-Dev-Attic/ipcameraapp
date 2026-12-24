@@ -1,0 +1,123 @@
+package com.bobsdevattic.ipcamera
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.os.SystemClock
+import android.view.TextureView
+import androidx.annotation.OptIn
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** What was found in the latest frame, and the size of the picture it was found in. */
+data class Detections(val objects: List<Detected>, val picture: IntSize, val milliseconds: Long)
+
+/**
+ * Looks at frames from [view] as often as the camera's settings ask, for as long as this is shown.
+ * [onResult] gets null when there is nothing to draw, and [onFailure] a message if it cannot run.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun DetectionLoop(
+    camera: Camera,
+    view: PlayerView?,
+    player: Player?,
+    onResult: (Detections?) -> Unit,
+    onFailure: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(camera, view, player) {
+        onResult(null)
+        if (view == null || player == null) return@LaunchedEffect
+        var detector: Detector? = null
+        try {
+            withContext(Dispatchers.Default) { detector = Detector(context.applicationContext, camera.detectModel) }
+            val active = detector ?: return@LaunchedEffect
+            val size = active.model.inputSize
+            val wanted = camera.detectGroups.flatMap { it.names }.toSet()
+            val interval = 1_000L / camera.detectRate
+            while (true) {
+                val start = SystemClock.elapsedRealtime()
+                val surface = view.videoSurfaceView as? TextureView
+                val frame = if (player.playbackState == Player.STATE_READY) surface?.getBitmap(size, size) else null
+                if (surface == null || frame == null) {
+                    onResult(null)
+                } else {
+                    val picture = IntSize(surface.width, surface.height)
+                    val objects = withContext(Dispatchers.Default) {
+                        // Detect on the picture as shown, so a flipped camera is seen the right way up.
+                        val upright = flipped(frame, camera.flipHorizontal, camera.flipVertical)
+                        active.detect(upright, camera.detectThreshold, camera.detectMax, wanted)
+                    }
+                    onResult(Detections(objects, picture, SystemClock.elapsedRealtime() - start))
+                }
+                delay((interval - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(10))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onFailure("Detection failed: ${e.message}")
+        } finally {
+            detector?.close()
+        }
+    }
+}
+
+private fun flipped(frame: Bitmap, horizontal: Boolean, vertical: Boolean): Bitmap {
+    if (!horizontal && !vertical) return frame
+    val matrix = Matrix().apply { setScale(if (horizontal) -1f else 1f, if (vertical) -1f else 1f) }
+    return Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height, matrix, false)
+}
+
+/** Draws boxes over a picture that is centered in this canvas. */
+@Composable
+fun DetectionBoxes(detections: Detections) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(color = Color.Black, fontSize = 12.sp, background = Color(0xFF6EE7A0))
+    Canvas(Modifier.fillMaxSize()) {
+        val width = detections.picture.width.toFloat()
+        val height = detections.picture.height.toFloat()
+        val origin = Offset((size.width - width) / 2, (size.height - height) / 2)
+        detections.objects.forEach {
+            val corner = origin + Offset(it.left * width, it.top * height)
+            drawRect(
+                Color(0xFF6EE7A0),
+                corner,
+                Size((it.right - it.left) * width, (it.bottom - it.top) * height),
+                style = Stroke(2.dp.toPx()),
+            )
+            val text = measurer.measure(" ${it.name} ${(it.score * 100).toInt()}% ", style)
+            drawText(
+                text,
+                topLeft = Offset(
+                    corner.x.coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f)),
+                    (corner.y - text.size.height).coerceAtLeast(0f),
+                ),
+            )
+        }
+    }
+}

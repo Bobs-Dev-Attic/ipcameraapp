@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,6 +61,8 @@ fun CameraVideo(
     videoModifier: Modifier = Modifier,
     muted: Boolean = true,
     preview: Boolean = false,
+    /** Draws boxes around the objects found in the picture. */
+    detect: Boolean = false,
     /** Called once a second with what the player reports, when wanted. */
     onStats: ((StreamStats) -> Unit)? = null,
 ) {
@@ -149,15 +152,40 @@ fun CameraVideo(
         }
     }
 
+    var playerView by remember { mutableStateOf<PlayerView?>(null) }
+    var detections by remember { mutableStateOf<Detections?>(null) }
+    var detectionProblem by remember { mutableStateOf<String?>(null) }
+    if (detect) {
+        DetectionLoop(camera, playerView, player, onResult = { detections = it }, onFailure = { detectionProblem = it })
+    }
+
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        AndroidView(
-            modifier = videoModifier.fillMaxSize().graphicsLayer {
-                scaleX = if (camera.flipHorizontal) -1f else 1f
-                scaleY = if (camera.flipVertical) -1f else 1f
-            },
-            factory = { LayoutInflater.from(it).inflate(R.layout.player_view, null) as PlayerView },
-            update = { it.player = player },
-        )
+        // Zoom moves the picture and the boxes together; flip applies to the picture alone.
+        Box(videoModifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = if (camera.flipHorizontal) -1f else 1f
+                    scaleY = if (camera.flipVertical) -1f else 1f
+                },
+                factory = {
+                    (LayoutInflater.from(it).inflate(R.layout.player_view, null) as PlayerView)
+                        .also { view -> playerView = view }
+                },
+                update = { it.player = player },
+            )
+            if (detect) detections?.let { DetectionBoxes(it) }
+        }
+        if (detect) {
+            val summary = detectionProblem ?: detections?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
+            if (summary != null) {
+                Text(
+                    summary,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(8.dp),
+                )
+            }
+        }
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val message = error
             val style =

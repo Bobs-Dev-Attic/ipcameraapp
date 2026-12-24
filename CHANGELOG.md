@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.6.0 - 2026-12-24
+
+- Object detection in the full-screen view, run on the phone (EfficientDet-Lite0 or Lite2)
+- Detect tab: on or off, model, confidence, number of boxes, frames per second and object types
+- The app now supports 64-bit ARM phones only
+
 ## 0.5.0 - 2026-12-24
 
 - Find cameras can search an address range, such as 192.168.x.x, with progress and a Stop button

@@ -25,6 +25,16 @@ data class Camera(
     val flipHorizontal: Boolean = false,
     /** Turns the picture top to bottom, in the app only. */
     val flipVertical: Boolean = false,
+    /** Whether the full-screen view starts with object detection on. */
+    val detect: Boolean = false,
+    val detectModel: DetectModel = DetectModel.FAST,
+    /** How sure the model must be, from 0 to 1. */
+    val detectThreshold: Float = DEFAULT_THRESHOLD,
+    val detectMax: Int = 10,
+    /** Frames looked at per second. */
+    val detectRate: Int = 5,
+    /** Empty means everything the model knows. */
+    val detectGroups: Set<ObjectGroup> = emptySet(),
 ) {
     /** The returned URL contains the password: never log or display it. */
     fun rtspUrl(stream: StreamType): String {
@@ -42,6 +52,7 @@ data class Camera(
     companion object {
         const val DEFAULT_PORT = 554
         const val DEFAULT_BUFFER_MS = 500
+        const val DEFAULT_THRESHOLD = 0.45f
 
         /** Percent-encodes everything outside the RFC 3986 unreserved set. */
         private fun encode(value: String): String = buildString {
