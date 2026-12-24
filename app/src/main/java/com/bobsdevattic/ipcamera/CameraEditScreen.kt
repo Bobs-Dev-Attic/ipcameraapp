@@ -155,6 +155,8 @@ private fun ConnectionTab(
 @Composable
 private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
     Toggle("Live preview in the camera list", draft.preview) { onDraft(draft.copy(preview = it)) }
+    Toggle("Flip picture left to right", draft.flipHorizontal) { onDraft(draft.copy(flipHorizontal = it)) }
+    Toggle("Flip picture upside down", draft.flipVertical) { onDraft(draft.copy(flipVertical = it)) }
     Toggle("Sound on in full screen", draft.soundOn) { onDraft(draft.copy(soundOn = it)) }
     Toggle("Prefer UDP (try if video lags)", draft.preferUdp) { onDraft(draft.copy(preferUdp = it)) }
     if (draft.customPath.isBlank()) {

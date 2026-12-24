@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -150,7 +151,10 @@ fun CameraVideo(
 
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         AndroidView(
-            modifier = videoModifier.fillMaxSize(),
+            modifier = videoModifier.fillMaxSize().graphicsLayer {
+                scaleX = if (camera.flipHorizontal) -1f else 1f
+                scaleY = if (camera.flipVertical) -1f else 1f
+            },
             factory = { LayoutInflater.from(it).inflate(R.layout.player_view, null) as PlayerView },
             update = { it.player = player },
         )

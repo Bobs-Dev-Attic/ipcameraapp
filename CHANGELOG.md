@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.4.0 - 2026-12-24
+
+- Per-camera picture flip, left to right and upside down
+
 ## 0.3.1 - 2026-12-24
 
 - Find cameras waits longer for each address and covers networks of up to 1022 addresses

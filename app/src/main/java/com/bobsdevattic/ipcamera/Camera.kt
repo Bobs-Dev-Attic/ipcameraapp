@@ -21,6 +21,10 @@ data class Camera(
     /** Try UDP before TCP. TCP is steadier; UDP can have less delay. */
     val preferUdp: Boolean = false,
     val bufferMs: Int = DEFAULT_BUFFER_MS,
+    /** Mirrors the picture left to right, in the app only. */
+    val flipHorizontal: Boolean = false,
+    /** Turns the picture top to bottom, in the app only. */
+    val flipVertical: Boolean = false,
 ) {
     /** The returned URL contains the password: never log or display it. */
     fun rtspUrl(stream: StreamType): String {
