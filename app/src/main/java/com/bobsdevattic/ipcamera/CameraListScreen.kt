@@ -2,6 +2,7 @@ package com.bobsdevattic.ipcamera
 
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
@@ -32,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+private const val PREVIEW_DETECT_RATE = 2
+
 @Composable
 fun CameraListScreen(
     updater: Updater,
@@ -41,6 +44,7 @@ fun CameraListScreen(
     onFind: () -> Unit,
     onView: (Camera) -> Unit,
     onEdit: (Camera) -> Unit,
+    onDetect: (Camera, Boolean) -> Unit,
 ) {
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
@@ -88,7 +92,14 @@ fun CameraListScreen(
                 items(cameras, key = { it.id }) { camera ->
                     Card(Modifier.fillMaxWidth().clickable { onView(camera) }) {
                         if (camera.preview) Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                            CameraVideo(camera, StreamType.SUB, Modifier.fillMaxSize(), preview = true)
+                            CameraVideo(
+                                // Several previews may run at once, so each looks at fewer frames.
+                                camera.copy(detectRate = camera.detectRate.coerceAtMost(PREVIEW_DETECT_RATE)),
+                                StreamType.SUB,
+                                Modifier.fillMaxSize(),
+                                preview = true,
+                                detect = camera.detect,
+                            )
                             // The player view would otherwise swallow taps meant for the card.
                             Box(Modifier.matchParentSize().clickable { onView(camera) })
                         }
@@ -96,6 +107,13 @@ fun CameraListScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(camera.name, style = MaterialTheme.typography.titleMedium)
                                 Text(camera.host, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (camera.preview) {
+                                FilterChip(
+                                    selected = camera.detect,
+                                    onClick = { onDetect(camera, !camera.detect) },
+                                    label = { Text("Detect") },
+                                )
                             }
                             TextButton(onClick = { onEdit(camera) }) { Text("Edit") }
                         }

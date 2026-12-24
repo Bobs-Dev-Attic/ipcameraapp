@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.8.0 - 2026-12-24
+
+- Auto-detect on the Connection tab works out the camera's port, type and streams
+- A Detect button on each camera in the list turns object detection on or off, and previews show the boxes
+- Changing settings that do not affect the connection no longer restarts the video
+
 ## 0.7.0 - 2026-12-24
 
 - Reolink camera type (such as the RLC-812A) with HD and SD streams; older path spellings are tried automatically

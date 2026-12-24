@@ -103,6 +103,9 @@ private fun App() {
             onFind = { open(Screen.FIND, null) },
             onView = { open(Screen.LIVE, it) },
             onEdit = { open(Screen.EDIT, it) },
+            onDetect = { camera, on ->
+                update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
+            },
         )
     }
 }
