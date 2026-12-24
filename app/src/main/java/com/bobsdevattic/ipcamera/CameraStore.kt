@@ -38,9 +38,8 @@ class CameraStore(context: Context) {
                 detectRate = json.optInt("detectRate", 5),
                 detectCount = CountPosition.entries.find { it.name == json.optString("detectCount") }
                     ?: CountPosition.TOP_LEFT,
-                detectGroups = json.optString("detectGroups").split(',')
-                    .mapNotNull { name -> ObjectGroup.entries.find { it.name == name } }
-                    .toSet(),
+                detectGroups = groups(json.optString("detectGroups")),
+                record = record(json.optJSONObject("record") ?: JSONObject()),
             )
         }
     }
@@ -73,7 +72,18 @@ class CameraStore(context: Context) {
                     .put("detectMax", it.detectMax)
                     .put("detectRate", it.detectRate)
                     .put("detectCount", it.detectCount.name)
-                    .put("detectGroups", it.detectGroups.joinToString(",") { group -> group.name }),
+                    .put("detectGroups", names(it.detectGroups))
+                    .put(
+                        "record",
+                        JSONObject()
+                            .put("mode", it.record.mode.name)
+                            .put("groups", names(it.record.groups))
+                            .put("hd", it.record.hd)
+                            .put("before", it.record.before)
+                            .put("length", it.record.length)
+                            .put("wait", it.record.wait)
+                            .put("limitMb", it.record.limitMb),
+                    ),
             )
         }
         prefs.edit().putString(KEY, array.toString()).apply()
@@ -82,4 +92,22 @@ class CameraStore(context: Context) {
     private companion object {
         const val KEY = "list"
     }
+}
+
+private fun names(groups: Set<ObjectGroup>): String = groups.joinToString(",") { it.name }
+
+private fun groups(names: String): Set<ObjectGroup> =
+    names.split(',').mapNotNull { name -> ObjectGroup.entries.find { it.name == name } }.toSet()
+
+private fun record(json: JSONObject): RecordSettings {
+    val default = RecordSettings()
+    return RecordSettings(
+        mode = RecordMode.entries.find { it.name == json.optString("mode") } ?: default.mode,
+        groups = groups(json.optString("groups")),
+        hd = json.optBoolean("hd", default.hd),
+        before = json.optInt("before", default.before),
+        length = json.optInt("length", default.length),
+        wait = json.optInt("wait", default.wait),
+        limitMb = json.optInt("limitMb", default.limitMb),
+    )
 }

@@ -41,6 +41,7 @@ data class Camera(
     /** Empty means everything the model knows. */
     val detectGroups: Set<ObjectGroup> = emptySet(),
     val detectCount: CountPosition = CountPosition.TOP_LEFT,
+    val record: RecordSettings = RecordSettings(),
 ) {
     /** Only what affects the connection, so that changing anything else does not interrupt the video. */
     val connection: Camera
@@ -57,6 +58,12 @@ data class Camera(
             preferUdp = preferUdp,
             bufferMs = bufferMs,
         )
+
+    /** Whether detections save anything. */
+    val records: Boolean get() = detect && record.mode != RecordMode.OFF
+
+    /** Previews use the light stream, unless what they save should be in HD. */
+    val previewStream: StreamType get() = if (records && record.hd) StreamType.MAIN else StreamType.SUB
 
     /** The host as it is written in a URL. */
     val urlHost: String get() = if (':' in host && !host.startsWith("[")) "[$host]" else host
@@ -143,3 +150,25 @@ enum class CountPosition(val label: String) {
     BOTTOM_RIGHT("Lower right"),
     HIDDEN("Hidden"),
 }
+
+enum class RecordMode(val label: String) {
+    OFF("Nothing"),
+    PHOTO("Photo"),
+    CLIP("Video clip"),
+}
+
+/** What is saved on this phone when something is detected. Times are in seconds. */
+data class RecordSettings(
+    val mode: RecordMode = RecordMode.OFF,
+    /** Empty means anything that is detected. */
+    val groups: Set<ObjectGroup> = emptySet(),
+    val hd: Boolean = false,
+    /** Video kept from before the detection. */
+    val before: Int = 5,
+    /** Video recorded after the detection. */
+    val length: Int = 20,
+    /** Pause before the next clip or photo. */
+    val wait: Int = 30,
+    /** The oldest files of the camera are deleted above this. */
+    val limitMb: Int = 1024,
+)

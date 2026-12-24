@@ -36,6 +36,7 @@ private const val PREVIEW_DETECT_RATE = 2
 fun CameraListScreen(
     updater: Updater,
     onUpdates: () -> Unit,
+    onSaved: () -> Unit,
     cameras: List<Camera>,
     onAdd: () -> Unit,
     onFind: () -> Unit,
@@ -46,6 +47,7 @@ fun CameraListScreen(
 ) {
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
+    KeepScreenOn(cameras.any { it.preview && it.records })
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
@@ -63,6 +65,7 @@ fun CameraListScreen(
                     listOf(
                         Triple(R.drawable.ic_add, "Add camera", onAdd),
                         Triple(R.drawable.ic_travel_explore, "Find cameras", onFind),
+                        Triple(R.drawable.ic_photo_library, "Saved clips", onSaved),
                         Triple(R.drawable.ic_system_update, "App updates", onUpdates),
                     )
                         .forEach { (icon, label, action) ->
@@ -83,7 +86,7 @@ fun CameraListScreen(
                 Text("No cameras yet. Use the menu at the top right to find or add one.")
             }
         } else {
-            // Only the cards on screen play, each on the lighter sub stream.
+                // Only the cards on screen play, normally on the lighter sub stream.
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(300.dp),
                 modifier = Modifier.weight(1f),
@@ -96,7 +99,7 @@ fun CameraListScreen(
                             CameraVideo(
                                 // Several previews may run at once, so each looks at fewer frames.
                                 camera.copy(detectRate = camera.detectRate.coerceAtMost(PREVIEW_DETECT_RATE)),
-                                StreamType.SUB,
+                                camera.previewStream,
                                 Modifier.fillMaxSize(),
                                 preview = true,
                                 detect = camera.detect,

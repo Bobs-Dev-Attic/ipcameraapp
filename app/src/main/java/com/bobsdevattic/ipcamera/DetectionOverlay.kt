@@ -87,7 +87,7 @@ fun DetectionLoop(
     }
 }
 
-private fun flipped(frame: Bitmap, horizontal: Boolean, vertical: Boolean): Bitmap {
+fun flipped(frame: Bitmap, horizontal: Boolean, vertical: Boolean): Bitmap {
     if (!horizontal && !vertical) return frame
     val matrix = Matrix().apply { setScale(if (horizontal) -1f else 1f, if (vertical) -1f else 1f) }
     return Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height, matrix, false)

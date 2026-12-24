@@ -1,5 +1,6 @@
 package com.bobsdevattic.ipcamera
 
+import android.view.TextureView
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ fun CameraVideo(
 ) {
     val context = LocalContext.current
     val connection = camera.connection
+    val tap = remember { StreamTap() }
     var attempt by remember { mutableIntStateOf(0) }
     var variant by remember(connection) { mutableIntStateOf(workingVariants[camera.id] ?: 0) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -93,7 +95,7 @@ fun CameraVideo(
             val loadControl = DefaultLoadControl.Builder()
                 .setBufferDurationsMs(camera.bufferMs, camera.bufferMs * 4, camera.bufferMs / 2, camera.bufferMs)
                 .build()
-            val created = ExoPlayer.Builder(context).setLoadControl(loadControl).build()
+            val created = ExoPlayer.Builder(context, tap.renderers(context)).setLoadControl(loadControl).build()
             created.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     buffering = playbackState == Player.STATE_BUFFERING
@@ -166,8 +168,38 @@ fun CameraVideo(
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var detections by remember { mutableStateOf<Detections?>(null) }
     var detectionProblem by remember { mutableStateOf<String?>(null) }
+    var recorder by remember { mutableStateOf<DetectionRecorder?>(null) }
+    var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
+    val recording = detect && camera.record.mode != RecordMode.OFF
+    // A clip is finished as soon as this is no longer visible, because the video stops then too.
+    LifecycleStartEffect(recording, camera.id, camera.record, camera.flipHorizontal, camera.flipVertical) {
+        val active = if (recording) DetectionRecorder(context, camera, tap) { recorderStatus = it } else null
+        recorder = active
+        onStopOrDispose {
+            recorder = null
+            active?.close()
+            recorderStatus = RecorderStatus()
+        }
+    }
     if (detect) {
-        DetectionLoop(camera, playerView, player, onResult = { detections = it }, onFailure = { detectionProblem = it })
+        DetectionLoop(
+            camera,
+            playerView,
+            player,
+            onResult = {
+                detections = it
+                if (it != null) {
+                    val size = player?.videoSize
+                    recorder?.onDetected(
+                        it.objects,
+                        playerView?.videoSurfaceView as? TextureView,
+                        size?.width ?: 0,
+                        size?.height ?: 0,
+                    )
+                }
+            },
+            onFailure = { detectionProblem = it },
+        )
     }
 
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
@@ -188,10 +220,15 @@ fun CameraVideo(
         }
         if (detect) {
             // A problem is always shown, even with the count hidden.
-            val summary = detectionProblem ?: detections
+            val count = detections
                 ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
                 ?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
-            if (summary != null) {
+            val summary = listOfNotNull(
+                "● REC".takeIf { recorderStatus.recording },
+                detectionProblem ?: count,
+                recorderStatus.problem,
+            ).joinToString(" · ")
+            if (summary.isNotEmpty()) {
                 Text(
                     summary,
                     color = Color.White,
