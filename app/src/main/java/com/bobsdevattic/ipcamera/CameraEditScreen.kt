@@ -42,11 +42,13 @@ private val BUFFER_CHOICES = listOf("Low delay" to 500, "Balanced" to 1_000, "Sm
 @Composable
 fun CameraEditScreen(
     camera: Camera?,
+    foundHost: String,
+    foundName: String?,
     onSave: (Camera) -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val initial = remember(camera) { camera ?: Camera(name = "Lorex LNE9252B", host = "") }
+    val initial = remember(camera) { camera ?: Camera(name = foundName ?: "Lorex LNE9252B", host = foundHost) }
     // Edits live here, above the tabs, so switching tabs keeps them.
     var draft by remember { mutableStateOf(initial) }
     var port by remember { mutableStateOf(initial.port.toString()) }

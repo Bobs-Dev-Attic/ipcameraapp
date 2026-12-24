@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND }
 
 @Composable
 private fun App() {
@@ -38,6 +38,9 @@ private fun App() {
     var cameras by remember { mutableStateOf(store.load()) }
     var screen by rememberSaveable { mutableStateOf(Screen.LIST) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // What Find cameras picked, to fill in the Add camera page.
+    var foundHost by rememberSaveable { mutableStateOf("") }
+    var foundName by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = cameras.find { it.id == selectedId }
 
     fun update(newList: List<Camera>) {
@@ -55,6 +58,8 @@ private fun App() {
     when {
         screen == Screen.EDIT -> CameraEditScreen(
             camera = selected,
+            foundHost = foundHost,
+            foundName = foundName,
             onSave = { camera ->
                 update(
                     if (selected == null) cameras + camera
@@ -76,11 +81,26 @@ private fun App() {
 
         screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
 
+        screen == Screen.FIND -> FindScreen(
+            cameras = cameras,
+            onPick = {
+                foundHost = it.host
+                foundName = it.name
+                open(Screen.EDIT, null)
+            },
+            onBack = { open(Screen.LIST, null) },
+        )
+
         else -> CameraListScreen(
             updater = updater,
             onUpdates = { open(Screen.UPDATES, null) },
             cameras = cameras,
-            onAdd = { open(Screen.EDIT, null) },
+            onAdd = {
+                foundHost = ""
+                foundName = null
+                open(Screen.EDIT, null)
+            },
+            onFind = { open(Screen.FIND, null) },
             onView = { open(Screen.LIVE, it) },
             onEdit = { open(Screen.EDIT, it) },
         )

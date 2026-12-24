@@ -1,5 +1,12 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,8 +36,63 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit) {
         onDispose { view.keepScreenOn = false }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        CameraVideo(camera, stream, Modifier.fillMaxSize(), muted = muted)
+    var zoom by remember { mutableStateOf(Zoom()) }
+
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        CameraVideo(
+            camera,
+            stream,
+            Modifier.fillMaxSize(),
+            videoModifier = Modifier.graphicsLayer {
+                scaleX = zoom.scale
+                scaleY = zoom.scale
+                translationX = zoom.x
+                translationY = zoom.y
+            },
+            muted = muted,
+        )
+        // Gestures go on a layer of their own, above the player view and below the buttons.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onSizeChanged { zoom = Zoom() }
+                .pointerInput(Unit) {
+                    detectTransformGestures { centroid, pan, factor, _ ->
+                        zoom = zoom.transform(
+                            factor,
+                            centroid.x - size.width / 2f,
+                            centroid.y - size.height / 2f,
+                            pan.x,
+                            pan.y,
+                            size.width.toFloat(),
+                            size.height.toFloat(),
+                        )
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = { tap ->
+                        zoom = if (zoom.scale > 1f) {
+                            Zoom()
+                        } else {
+                            Zoom().transform(
+                                3f,
+                                tap.x - size.width / 2f,
+                                tap.y - size.height / 2f,
+                                0f,
+                                0f,
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                            )
+                        }
+                    })
+                },
+        )
+        if (zoom.scale > 1f) {
+            TextButton(
+                onClick = { zoom = Zoom() },
+                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding(),
+            ) { Text("%.1f× · Reset".format(zoom.scale)) }
+        }
         Row(
             Modifier.align(Alignment.TopCenter).safeDrawingPadding(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
