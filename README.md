@@ -5,7 +5,7 @@ Android app for watching IP cameras over the local network. The first supported 
 ## Features
 
 - Save several cameras (passwords are encrypted with the Android Keystore)
-- Live previews in the camera list
+- Live previews in the camera list, in any order and four layouts
 - Pinch to zoom, and automatic discovery of cameras on the local network or a chosen address range
 - On-device object detection with adjustable settings
 - Per-camera settings and stream statistics on a tabbed camera page
