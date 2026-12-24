@@ -21,6 +21,7 @@ class CameraStore(context: Context) {
                 password = SecretBox.decrypt(json.getString("password")),
                 channel = json.getInt("channel"),
                 customPath = json.getString("customPath"),
+                brand = CameraBrand.entries.find { it.name == json.optString("brand") } ?: CameraBrand.LOREX,
                 // Cameras saved by older versions lack some of the settings below.
                 preview = json.optBoolean("preview", true),
                 liveStream = StreamType.entries.find { it.name == json.optString("liveStream") } ?: StreamType.SUB,
@@ -54,6 +55,7 @@ class CameraStore(context: Context) {
                     .put("password", SecretBox.encrypt(it.password))
                     .put("channel", it.channel)
                     .put("customPath", it.customPath)
+                    .put("brand", it.brand.name)
                     .put("preview", it.preview)
                     .put("liveStream", it.liveStream.name)
                     .put("soundOn", it.soundOn)

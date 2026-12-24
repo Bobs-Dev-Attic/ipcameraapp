@@ -47,6 +47,9 @@ private const val RETRY_DELAY_MS = 3_000L
  */
 private val rejectedLogins = mutableSetOf<Camera>()
 
+/** The path spelling that last played for each camera, so it is tried first. */
+private val workingVariants = mutableMapOf<String, Int>()
+
 /**
  * Plays one camera's live stream, reconnecting after failures. A [preview] has no sound and does
  * not retry a refused login.
@@ -68,6 +71,7 @@ fun CameraVideo(
 ) {
     val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
+    var variant by remember(camera) { mutableIntStateOf(workingVariants[camera.id] ?: 0) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -94,6 +98,7 @@ fun CameraVideo(
                     if (playbackState == Player.STATE_READY) {
                         error = null
                         rejectedLogins.remove(camera)
+                        workingVariants[camera.id] = variant
                     }
                     if (playbackState == Player.STATE_ENDED) error = "The camera ended the stream."
                 }
@@ -103,6 +108,10 @@ fun CameraVideo(
                     val status = rtspStatus(causes(playbackError))
                     rejected = status == 401
                     if (rejected) rejectedLogins.add(camera)
+                    // The camera answered but refused the path: try its other spelling next time.
+                    if (status != null && !rejected && camera.customPath.isBlank()) {
+                        variant = (variant + 1) % camera.brand.variants
+                    }
                     error = describe(playbackError, status)
                 }
             })
@@ -114,7 +123,7 @@ fun CameraVideo(
             val source = RtspMediaSource.Factory()
                 .setForceUseRtpTcp(!camera.preferUdp)
                 .setTimeoutMs(10_000)
-                .createMediaSource(MediaItem.fromUri(camera.rtspUrl(stream)))
+                .createMediaSource(MediaItem.fromUri(camera.rtspUrl(stream, variant)))
             created.setMediaSource(source)
             created.volume = if (muted) 0f else 1f
             created.playWhenReady = true

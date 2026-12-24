@@ -50,7 +50,9 @@ fun CameraEditScreen(
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val initial = remember(camera) { camera ?: Camera(name = foundName ?: "Lorex LNE9252B", host = foundHost) }
+    val initial = remember(camera) { camera ?: CameraBrand.guess(foundName).let {
+            Camera(name = foundName ?: it.defaultName, host = foundHost, brand = it)
+        } }
     // Edits live here, above the tabs, so switching tabs keeps them.
     var draft by remember { mutableStateOf(initial) }
     var port by remember { mutableStateOf(initial.port.toString()) }
@@ -132,6 +134,18 @@ private fun ConnectionTab(
     onChannel: (String) -> Unit,
 ) {
     var showPassword by remember { mutableStateOf(false) }
+    Choice("Camera type", CameraBrand.entries.map { it.label to it }, draft.brand) { brand ->
+        // A name the app filled in follows the type; one the user typed stays.
+        val name = if (draft.name == draft.brand.defaultName) brand.defaultName else draft.name
+        onDraft(draft.copy(brand = brand, name = name))
+    }
+    if (draft.brand == CameraBrand.REOLINK) {
+        Text(
+            "Turn RTSP on first, in the camera's network settings (advanced, port settings). " +
+                "If login fails with the right password, try one without special characters.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     Field("Name", draft.name, { onDraft(draft.copy(name = it)) })
     Field("IP address or hostname", draft.host, { onDraft(draft.copy(host = it)) }, KeyboardType.Uri)
     Field("RTSP port", port, onPort, KeyboardType.Number)
@@ -148,7 +162,7 @@ private fun ConnectionTab(
     }
     Field("Channel (1 unless connecting through an NVR)", channel, onChannel, KeyboardType.Number)
     Field(
-        "Custom RTSP path (leave blank for Lorex)",
+        "Custom RTSP path (normally blank)",
         draft.customPath,
         { onDraft(draft.copy(customPath = it)) },
         KeyboardType.Uri,

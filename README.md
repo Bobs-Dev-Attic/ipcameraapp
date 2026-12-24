@@ -10,7 +10,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - On-device object detection with adjustable settings
 - Per-camera settings and stream statistics on a tabbed camera page
 - Live RTSP view with main/sub stream switching, mute and automatic reconnect
-- Custom RTSP path for other brands
+- Reolink camera type, and a custom RTSP path for other brands
 - Updates itself from this repository's GitHub releases
 
 ## Camera setup
