@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,11 +47,18 @@ private fun App() {
     fun update(newList: List<Camera>) {
         cameras = newList
         store.save(newList)
+        Watch.sync(context, newList)
     }
 
     fun open(target: Screen, camera: Camera?) {
         selectedId = camera?.id
         screen = target
+    }
+
+    // Also brings background recording back after it was stopped from its notification.
+    LifecycleStartEffect(Unit) {
+        Watch.sync(context, cameras)
+        onStopOrDispose { }
     }
 
     BackHandler(enabled = screen != Screen.LIST) { open(Screen.LIST, null) }

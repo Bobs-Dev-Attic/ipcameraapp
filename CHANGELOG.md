@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.12.0 - 2026-12-24
+
+- Cameras can keep detecting and recording while the app is closed or the screen is off, set per camera on the Detect tab
+- Background recording starts again after the phone restarts or the app updates
+
 ## 0.11.0 - 2026-12-24
 
 - Detections can save a photo or video clip on the phone. Choose the objects, clip length, seconds before the detection, wait, HD and a storage limit on the Detect tab

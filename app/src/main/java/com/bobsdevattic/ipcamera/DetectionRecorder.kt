@@ -8,7 +8,6 @@ import android.media.MediaMuxer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -25,6 +24,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /** Hands the camera's compressed video, on its way to the decoder, to a recorder. */
 @OptIn(UnstableApi::class)
@@ -132,8 +132,8 @@ class DetectionRecorder(
 
     override fun onFrame(frame: Frame) = work { clips.add(frame) }
 
-    /** Call on the main thread with each frame's objects and the view they were seen in. */
-    fun onDetected(objects: List<Detected>, view: TextureView?, width: Int, height: Int) {
+    /** Call with each frame's objects, always from the same thread. [picture] is the full frame, the right way up. */
+    fun onDetected(objects: List<Detected>, picture: () -> Bitmap?) {
         val names = objects.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
         if (names.isEmpty()) return
         val label = names.take(3).joinToString("+")
@@ -142,10 +142,10 @@ class DetectionRecorder(
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (now < nextPhoto || width <= 0 || height <= 0) return
-        val picture = view?.getBitmap(width, height) ?: return
+        if (now < nextPhoto) return
+        val photo = picture() ?: return
         nextPhoto = now + settings.wait.coerceAtLeast(MIN_PHOTO_WAIT) * 1_000L
-        work { savePhoto(picture, label) }
+        work { savePhoto(photo, label) }
     }
 
     /** Finishes a running clip. */
@@ -156,8 +156,7 @@ class DetectionRecorder(
     }
 
     private fun work(task: () -> Unit) {
-        if (worker.isShutdown) return
-        worker.execute {
+        val save = Runnable {
             val problem = try {
                 task()
                 null
@@ -165,6 +164,11 @@ class DetectionRecorder(
                 "Could not save: ${e.message ?: e.javaClass.simpleName}"
             }
             report(problem)
+        }
+        try {
+            worker.execute(save)
+        } catch (_: RejectedExecutionException) {
+            // Closed in the meantime.
         }
     }
 
@@ -188,8 +192,7 @@ class DetectionRecorder(
         checkSpace(pending)
         try {
             pending.part.outputStream().use {
-                flipped(picture, camera.flipHorizontal, camera.flipVertical)
-                    .compress(Bitmap.CompressFormat.JPEG, 90, it)
+                picture.compress(Bitmap.CompressFormat.JPEG, 90, it)
             }
             pending.keep(settings.limitMb)
         } catch (e: IOException) {

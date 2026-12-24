@@ -62,8 +62,12 @@ data class Camera(
     /** Whether detections save anything. */
     val records: Boolean get() = detect && record.mode != RecordMode.OFF
 
+    /** Whether [WatchService] does the recording, instead of the screens that show the camera. */
+    val watched: Boolean get() = records && record.background
+
     /** Previews use the light stream, unless what they save should be in HD. */
-    val previewStream: StreamType get() = if (records && record.hd) StreamType.MAIN else StreamType.SUB
+    val previewStream: StreamType
+        get() = if (records && !watched && record.hd) StreamType.MAIN else StreamType.SUB
 
     /** The host as it is written in a URL. */
     val urlHost: String get() = if (':' in host && !host.startsWith("[")) "[$host]" else host
@@ -163,6 +167,8 @@ data class RecordSettings(
     /** Empty means anything that is detected. */
     val groups: Set<ObjectGroup> = emptySet(),
     val hd: Boolean = false,
+    /** Keep going while the app is closed. */
+    val background: Boolean = false,
     /** Video kept from before the detection. */
     val before: Int = 5,
     /** Video recorded after the detection. */

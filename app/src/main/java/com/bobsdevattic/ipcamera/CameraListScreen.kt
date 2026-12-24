@@ -47,7 +47,7 @@ fun CameraListScreen(
 ) {
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
-    KeepScreenOn(cameras.any { it.preview && it.records })
+    KeepScreenOn(cameras.any { it.preview && it.records && !it.watched })
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
