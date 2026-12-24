@@ -13,6 +13,14 @@ data class Camera(
     val channel: Int = 1,
     /** Blank means the Lorex/Dahua path. */
     val customPath: String = "",
+    /** Whether the camera list plays this camera. */
+    val preview: Boolean = true,
+    /** The stream the full-screen view opens with. */
+    val liveStream: StreamType = StreamType.SUB,
+    val soundOn: Boolean = false,
+    /** Try UDP before TCP. TCP is steadier; UDP can have less delay. */
+    val preferUdp: Boolean = false,
+    val bufferMs: Int = DEFAULT_BUFFER_MS,
 ) {
     /** The returned URL contains the password: never log or display it. */
     fun rtspUrl(stream: StreamType): String {
@@ -29,6 +37,7 @@ data class Camera(
 
     companion object {
         const val DEFAULT_PORT = 554
+        const val DEFAULT_BUFFER_MS = 500
 
         /** Percent-encodes everything outside the RFC 3986 unreserved set. */
         private fun encode(value: String): String = buildString {
