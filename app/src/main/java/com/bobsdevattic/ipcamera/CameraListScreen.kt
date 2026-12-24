@@ -2,9 +2,7 @@ package com.bobsdevattic.ipcamera
 
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -44,6 +41,7 @@ fun CameraListScreen(
     onFind: () -> Unit,
     onView: (Camera) -> Unit,
     onEdit: (Camera) -> Unit,
+    onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
 ) {
     // Only runs on this screen, so an install never interrupts a live view.
@@ -60,14 +58,17 @@ fun CameraListScreen(
             }
             Box {
                 var open by remember { mutableStateOf(false) }
-                IconButton(onClick = { open = true }) {
-                    Icon(painterResource(R.drawable.ic_more), contentDescription = "Menu")
-                }
+                IconAction(R.drawable.ic_more, "Menu") { open = true }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    listOf("Add camera" to onAdd, "Find cameras" to onFind, "App updates" to onUpdates)
-                        .forEach { (label, action) ->
+                    listOf(
+                        Triple(R.drawable.ic_add, "Add camera", onAdd),
+                        Triple(R.drawable.ic_travel_explore, "Find cameras", onFind),
+                        Triple(R.drawable.ic_system_update, "App updates", onUpdates),
+                    )
+                        .forEach { (icon, label, action) ->
                             DropdownMenuItem(
                                 text = { Text(label) },
+                                leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
                                 onClick = {
                                     open = false
                                     action()
@@ -103,19 +104,25 @@ fun CameraListScreen(
                             // The player view would otherwise swallow taps meant for the card.
                             Box(Modifier.matchParentSize().clickable { onView(camera) })
                         }
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.padding(start = 16.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Column(Modifier.weight(1f)) {
                                 Text(camera.name, style = MaterialTheme.typography.titleMedium)
                                 Text(camera.host, style = MaterialTheme.typography.bodySmall)
                             }
                             if (camera.preview) {
-                                FilterChip(
-                                    selected = camera.detect,
-                                    onClick = { onDetect(camera, !camera.detect) },
-                                    label = { Text("Detect") },
-                                )
+                                IconAction(
+                                    R.drawable.ic_center_focus_strong,
+                                    if (camera.detect) "Turn object detection off" else "Turn object detection on",
+                                    tint = if (camera.detect) DetectColor else null,
+                                ) { onDetect(camera, !camera.detect) }
                             }
-                            TextButton(onClick = { onEdit(camera) }) { Text("Edit") }
+                            if (camera.hasRecordings) {
+                                IconAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) }
+                            }
+                            IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
                         }
                     }
                 }

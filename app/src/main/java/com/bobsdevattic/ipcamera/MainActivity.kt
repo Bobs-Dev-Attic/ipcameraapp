@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS }
 
 @Composable
 private fun App() {
@@ -77,6 +77,12 @@ private fun App() {
         screen == Screen.LIVE && selected != null -> LiveViewScreen(
             camera = selected,
             onBack = { open(Screen.LIST, null) },
+            onRecordings = { open(Screen.RECORDINGS, selected) },
+        )
+
+        screen == Screen.RECORDINGS && selected != null -> RecordingsScreen(
+            camera = selected,
+            onBack = { open(Screen.LIST, null) },
         )
 
         screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
@@ -103,6 +109,7 @@ private fun App() {
             onFind = { open(Screen.FIND, null) },
             onView = { open(Screen.LIVE, it) },
             onEdit = { open(Screen.EDIT, it) },
+            onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = { camera, on ->
                 update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
             },

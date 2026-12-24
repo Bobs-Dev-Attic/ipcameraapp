@@ -93,11 +93,14 @@ private fun flipped(frame: Bitmap, horizontal: Boolean, vertical: Boolean): Bitm
     return Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height, matrix, false)
 }
 
+/** Marks detected objects, and the buttons that turn detection on. */
+val DetectColor = Color(0xFF6EE7A0)
+
 /** Draws boxes over a picture that is centered in this canvas. */
 @Composable
 fun DetectionBoxes(detections: Detections) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = Color.Black, fontSize = 12.sp, background = Color(0xFF6EE7A0))
+    val style = TextStyle(color = Color.Black, fontSize = 12.sp, background = DetectColor)
     Canvas(Modifier.fillMaxSize()) {
         val width = detections.picture.width.toFloat()
         val height = detections.picture.height.toFloat()
@@ -105,7 +108,7 @@ fun DetectionBoxes(detections: Detections) {
         detections.objects.forEach {
             val corner = origin + Offset(it.left * width, it.top * height)
             drawRect(
-                Color(0xFF6EE7A0),
+                DetectColor,
                 corner,
                 Size((it.right - it.left) * width, (it.bottom - it.top) * height),
                 style = Stroke(2.dp.toPx()),

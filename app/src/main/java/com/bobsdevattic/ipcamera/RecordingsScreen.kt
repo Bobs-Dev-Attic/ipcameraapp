@@ -1,0 +1,155 @@
+package com.bobsdevattic.ipcamera
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+private val TIME = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
+private val DAY = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+
+/** Browses and plays what is on the camera's memory card, one day at a time. */
+@Composable
+fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
+    val source = remember(camera) { recordingSource(camera) }
+    DisposableEffect(source) {
+        // Logging out uses the network, and this screen's own coroutines are ending.
+        onDispose { thread { source.close() } }
+    }
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    var round by remember { mutableIntStateOf(0) }
+    var recordings by remember { mutableStateOf<List<Recording>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf<Recording?>(null) }
+
+    LaunchedEffect(source, day, round) {
+        loading = true
+        message = null
+        recordings = emptyList()
+        try {
+            recordings = withContext(Dispatchers.IO) { source.list(day) }
+            if (recordings.isEmpty()) {
+                message = "Nothing recorded on this day. If every day is empty, check that the camera has a " +
+                    "memory card and that recording is on."
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NoListing) {
+            message = e.message
+            if (camera.brand == CameraBrand.LOREX) recordings = hourSlots(camera, day, LocalDateTime.now())
+        } catch (e: Exception) {
+            message = e.message ?: "The recordings could not be loaded."
+        }
+        loading = false
+    }
+
+    playing?.let {
+        BackHandler { playing = null }
+        RecordingPlayer(camera, it, title = "${day.format(DAY)}, ${it.start.format(TIME)}") { playing = null }
+        return
+    }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
+            Column(Modifier.weight(1f)) {
+                Text("Recordings", style = MaterialTheme.typography.headlineMedium)
+                Text(camera.name, style = MaterialTheme.typography.bodySmall)
+            }
+            IconAction(R.drawable.ic_refresh, "Refresh", enabled = !loading) { round++ }
+        }
+        DayPicker(day) { day = it }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        message?.let { Text(it) }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recordings, key = { it.start.toString() + it.end }) {
+                Card(Modifier.fillMaxWidth().clickable { playing = it }) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${it.start.format(TIME)} – ${it.end.format(TIME)}")
+                            Text(duration(it), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = "Play")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun duration(recording: Recording): String {
+    val seconds = Duration.between(recording.start, recording.end).seconds
+    return if (seconds < 60) "$seconds s" else "${seconds / 60} min ${seconds % 60} s"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayPicker(day: LocalDate, onDay: (LocalDate) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconAction(R.drawable.ic_chevron_left, "Day before") { onDay(day.minusDays(1)) }
+        TextButton(onClick = { choosing = true }, modifier = Modifier.weight(1f)) {
+            IconLabel(R.drawable.ic_calendar_month, day.format(DAY))
+        }
+        IconAction(R.drawable.ic_chevron_right, "Day after", enabled = day < LocalDate.now()) {
+            onDay(day.plusDays(1))
+        }
+    }
+    if (choosing) {
+        // The picker counts in UTC milliseconds.
+        val state = rememberDatePickerState(TimeUnit.DAYS.toMillis(day.toEpochDay()))
+        DatePickerDialog(
+            onDismissRequest = { choosing = false },
+            confirmButton = {
+                IconAction(R.drawable.ic_check, "Choose day") {
+                    state.selectedDateMillis?.let { onDay(LocalDate.ofEpochDay(TimeUnit.MILLISECONDS.toDays(it))) }
+                    choosing = false
+                }
+            },
+            dismissButton = { IconAction(R.drawable.ic_close, "Cancel") { choosing = false } },
+        ) { DatePicker(state) }
+    }
+}

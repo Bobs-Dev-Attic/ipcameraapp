@@ -1,5 +1,7 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -16,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +41,10 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("App updates", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
+            Text("App updates", style = MaterialTheme.typography.headlineMedium)
+        }
         Text(versionLabel)
         Text(
             "Use a fine-grained GitHub token limited to ${BuildConfig.UPDATE_REPO}, " +
@@ -62,7 +66,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
                 updater.token = token
                 scope.launch { updater.check() }
             },
-        ) { Text("Save and check for updates") }
+        ) { IconLabel(R.drawable.ic_system_update, "Save and check for updates") }
         updater.status?.let { Text(it) }
         if (updater.needsInstallPermission) {
             Button(onClick = {
@@ -72,8 +76,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
                         Uri.parse("package:${context.packageName}"),
                     ),
                 )
-            }) { Text("Open install permission") }
+            }) { IconLabel(R.drawable.ic_check, "Open install permission") }
         }
-        TextButton(onClick = onBack) { Text("Back") }
     }
 }

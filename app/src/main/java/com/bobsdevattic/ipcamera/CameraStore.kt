@@ -17,6 +17,7 @@ class CameraStore(context: Context) {
                 name = json.getString("name"),
                 host = json.getString("host"),
                 port = json.getInt("port"),
+                webPort = json.optInt("webPort", Camera.DEFAULT_WEB_PORT),
                 username = json.getString("username"),
                 password = SecretBox.decrypt(json.getString("password")),
                 channel = json.getInt("channel"),
@@ -51,6 +52,7 @@ class CameraStore(context: Context) {
                     .put("name", it.name)
                     .put("host", it.host)
                     .put("port", it.port)
+                    .put("webPort", it.webPort)
                     .put("username", it.username)
                     .put("password", SecretBox.encrypt(it.password))
                     .put("channel", it.channel)
