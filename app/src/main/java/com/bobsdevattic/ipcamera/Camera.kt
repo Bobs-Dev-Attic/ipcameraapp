@@ -26,7 +26,7 @@ data class Camera(
     val flipHorizontal: Boolean = false,
     /** Turns the picture top to bottom, in the app only. */
     val flipVertical: Boolean = false,
-    /** Whether the full-screen view starts with object detection on. */
+    /** Whether objects are detected in the preview, and in full screen when it opens. */
     val detect: Boolean = false,
     val detectModel: DetectModel = DetectModel.FAST,
     /** How sure the model must be, from 0 to 1. */
@@ -37,6 +37,22 @@ data class Camera(
     /** Empty means everything the model knows. */
     val detectGroups: Set<ObjectGroup> = emptySet(),
 ) {
+    /** Only what affects the connection, so that changing anything else does not interrupt the video. */
+    val connection: Camera
+        get() = Camera(
+            id = id,
+            name = "",
+            host = host,
+            port = port,
+            username = username,
+            password = password,
+            channel = channel,
+            customPath = customPath,
+            brand = brand,
+            preferUdp = preferUdp,
+            bufferMs = bufferMs,
+        )
+
     /** The returned URL contains the password: never log or display it. */
     fun rtspUrl(stream: StreamType, variant: Int = 0): String {
         val credentials =

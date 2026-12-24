@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class EditTab(val title: String) { CONNECTION("Connection"), SETTINGS("Settings"), DETECT("Detect"), STATS("Stats") }
@@ -89,6 +91,23 @@ fun CameraEditScreen(
                     onDraft = { draft = it },
                     onPort = { port = it },
                     onChannel = { channel = it },
+                    // Auto-detect needs an address; the other fields have usable defaults.
+                    toDetect = draft.copy(
+                        host = draft.host.trim(),
+                        username = draft.username.trim(),
+                        port = portNumber ?: Camera.DEFAULT_PORT,
+                        channel = channelNumber ?: 1,
+                    ).takeIf { hostValid },
+                    onDetected = { result ->
+                        val renamed = draft.name == draft.brand.defaultName && result.customPath.isBlank()
+                        draft = draft.copy(
+                            name = if (renamed) result.brand.defaultName else draft.name,
+                            brand = result.brand,
+                            customPath = result.customPath,
+                            liveStream = result.liveStream,
+                        )
+                        port = result.port.toString()
+                    },
                 )
                 EditTab.SETTINGS -> SettingsTab(draft) { draft = it }
                 EditTab.DETECT -> DetectTab(draft) { draft = it }
@@ -132,8 +151,13 @@ private fun ConnectionTab(
     onDraft: (Camera) -> Unit,
     onPort: (String) -> Unit,
     onChannel: (String) -> Unit,
+    toDetect: Camera?,
+    onDetected: (Camera) -> Unit,
 ) {
     var showPassword by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var detecting by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<String?>(null) }
     Choice("Camera type", CameraBrand.entries.map { it.label to it }, draft.brand) { brand ->
         // A name the app filled in follows the type; one the user typed stays.
         val name = if (draft.name == draft.brand.defaultName) brand.defaultName else draft.name
@@ -160,6 +184,25 @@ private fun ConnectionTab(
     TextButton(onClick = { showPassword = !showPassword }) {
         Text(if (showPassword) "Hide password" else "Show password")
     }
+    Button(
+        enabled = toDetect != null && !detecting,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = {
+            val target = toDetect ?: return@Button
+            scope.launch {
+                detecting = true
+                outcome = null
+                try {
+                    val result = autoDetect(target)
+                    onDetected(result.camera)
+                    outcome = result.message
+                } finally {
+                    detecting = false
+                }
+            }
+        },
+    ) { Text(if (detecting) "Checking the camera…" else "Auto-detect type and streams") }
+    outcome?.let { Text(it) }
     Field("Channel (1 unless connecting through an NVR)", channel, onChannel, KeyboardType.Number)
     Field(
         "Custom RTSP path (normally blank)",
@@ -188,7 +231,7 @@ private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
 
 @Composable
 private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
-    Toggle("Detect objects in full screen", draft.detect) { onDraft(draft.copy(detect = it)) }
+    Toggle("Detect objects", draft.detect) { onDraft(draft.copy(detect = it)) }
     Choice("Model", DetectModel.entries.map { it.label to it }, draft.detectModel) {
         onDraft(draft.copy(detectModel = it))
     }
@@ -214,7 +257,7 @@ private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
         }
     }
     Text(
-        "Detection runs on this phone. It uses more battery, especially with the accurate model.",
+        "Previews check at most 2 frames per second. Detection runs on this phone. It uses more battery, especially with the accurate model.",
         style = MaterialTheme.typography.bodySmall,
     )
 }

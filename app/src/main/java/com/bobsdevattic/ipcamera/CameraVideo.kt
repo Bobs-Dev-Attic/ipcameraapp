@@ -70,20 +70,21 @@ fun CameraVideo(
     onStats: ((StreamStats) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val connection = camera.connection
     var attempt by remember { mutableIntStateOf(0) }
-    var variant by remember(camera) { mutableIntStateOf(workingVariants[camera.id] ?: 0) }
+    var variant by remember(connection) { mutableIntStateOf(workingVariants[camera.id] ?: 0) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var rejected by remember { mutableStateOf(false) }
 
     // The player only exists while this is visible, so the camera is not streamed in the background.
-    LifecycleStartEffect(camera, stream, attempt) {
+    LifecycleStartEffect(connection, stream, attempt) {
         // Clear the last failure so that the same one happening again schedules another retry.
         error = null
         rejected = false
         var exo: ExoPlayer? = null
-        if (preview && camera in rejectedLogins) {
+        if (preview && connection in rejectedLogins) {
             buffering = false
             rejected = true
             error = "Login rejected. Edit the camera."
@@ -97,7 +98,7 @@ fun CameraVideo(
                     buffering = playbackState == Player.STATE_BUFFERING
                     if (playbackState == Player.STATE_READY) {
                         error = null
-                        rejectedLogins.remove(camera)
+                        rejectedLogins.remove(connection)
                         workingVariants[camera.id] = variant
                     }
                     if (playbackState == Player.STATE_ENDED) error = "The camera ended the stream."
@@ -107,7 +108,7 @@ fun CameraVideo(
                     buffering = false
                     val status = rtspStatus(causes(playbackError))
                     rejected = status == 401
-                    if (rejected) rejectedLogins.add(camera)
+                    if (rejected) rejectedLogins.add(connection)
                     // The camera answered but refused the path: try its other spelling next time.
                     if (status != null && !rejected && camera.customPath.isBlank()) {
                         variant = (variant + 1) % camera.brand.variants
