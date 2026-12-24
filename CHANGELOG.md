@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.5.0 - 2026-12-24
+
+- Find cameras can search an address range, such as 192.168.x.x, with progress and a Stop button
+- Search results are sorted by full address
+
 ## 0.4.0 - 2026-12-24
 
 - Per-camera picture flip, left to right and upside down

@@ -1,8 +1,7 @@
 package com.bobsdevattic.ipcamera
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -10,8 +9,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.Inet4Address
@@ -23,6 +20,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Something on the local network that looks like a camera. [name] is what it calls itself. */
 data class FoundCamera(val host: String, val name: String? = null)
@@ -54,7 +52,7 @@ fun subnetHosts(address: String, prefix: Int): List<String> {
     return (1L until (1L shl bits) - 1)
         .map { base + it }
         .filter { it != own }
-        .map { ip -> listOf(24, 16, 8, 0).joinToString(".") { ((ip shr it) and 255).toString() } }
+        .map(::formatAddress)
 }
 
 /** Reads the camera's own name from an ONVIF discovery reply. */
@@ -70,9 +68,10 @@ fun onvifName(reply: String): String? {
  * RTSP port on every address. No login is sent. A camera may be emitted twice, the second time
  * with its name.
  */
-fun findCameras(network: LocalNetwork): Flow<FoundCamera> = channelFlow {
+fun findCameras(network: LocalNetwork, checked: AtomicInteger = AtomicInteger()): Flow<FoundCamera> = channelFlow {
     launch { probeOnvif(network) }
-    launch { scanRtsp(network) }
+    val own = network.address.hostAddress.orEmpty()
+    launch { scanRtsp(subnetHosts(own, network.prefix).asSequence(), checked) }
 }.flowOn(Dispatchers.IO)
 
 private suspend fun ProducerScope<FoundCamera>.probeOnvif(network: LocalNetwork) {
@@ -108,18 +107,33 @@ private suspend fun ProducerScope<FoundCamera>.probeOnvif(network: LocalNetwork)
     }
 }
 
-private suspend fun ProducerScope<FoundCamera>.scanRtsp(network: LocalNetwork) = coroutineScope {
-    val limit = Semaphore(64)
-    subnetHosts(network.address.hostAddress.orEmpty(), network.prefix).map { host ->
-        async {
-            limit.withPermit {
-                try {
-                    Socket().use { it.connect(InetSocketAddress(host, Camera.DEFAULT_PORT), 1_500) }
-                    this@scanRtsp.send(FoundCamera(host))
-                } catch (_: IOException) {
-                    // Nothing is listening there.
+/** Tries the RTSP port on every address in [range], counting each one tried in [checked]. */
+fun searchRange(range: AddressRange, checked: AtomicInteger): Flow<FoundCamera> = channelFlow {
+    scanRtsp(range.addresses(), checked)
+}.flowOn(Dispatchers.IO)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun ProducerScope<FoundCamera>.scanRtsp(hosts: Sequence<String>, checked: AtomicInteger) {
+    // More threads than Dispatchers.IO normally allows: almost all of them are just waiting.
+    val dispatcher = Dispatchers.IO.limitedParallelism(PARALLEL)
+    val queue = hosts.iterator()
+    coroutineScope {
+        repeat(PARALLEL) {
+            launch(dispatcher) {
+                while (true) {
+                    ensureActive()
+                    val host = synchronized(queue) { if (queue.hasNext()) queue.next() else null } ?: break
+                    try {
+                        Socket().use { it.connect(InetSocketAddress(host, Camera.DEFAULT_PORT), 1_500) }
+                        this@scanRtsp.send(FoundCamera(host))
+                    } catch (_: IOException) {
+                        // Nothing is listening there.
+                    }
+                    checked.incrementAndGet()
                 }
             }
         }
-    }.awaitAll()
+    }
 }
+
+private const val PARALLEL = 256
