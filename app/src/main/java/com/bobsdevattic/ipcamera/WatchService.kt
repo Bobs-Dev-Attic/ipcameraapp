@@ -26,6 +26,15 @@ object Watch {
     var running by mutableStateOf(false)
     val status = mutableStateMapOf<String, RecorderStatus>()
 
+    /** What each camera being watched is doing, in words. */
+    val states = mutableStateMapOf<String, String>()
+
+    /** Whether [camera] is being recorded in the background right now, rather than only meant to be. */
+    fun covers(camera: Camera): Boolean =
+        camera.watched && running && (states[camera.id] == CameraWatcher.WATCHING || states[camera.id] == RECORDING)
+
+    const val RECORDING = "recording"
+
     /** Makes the service match the cameras that are set to record in the background. */
     fun sync(context: Context, cameras: List<Camera>) {
         val intent = Intent(context, WatchService::class.java)
@@ -52,7 +61,6 @@ class RestartReceiver : BroadcastReceiver() {
 /** Keeps watching cameras while the app is closed, with the notification Android requires. */
 class WatchService : Service() {
     private val watchers = mutableMapOf<String, CameraWatcher>()
-    private val states = mutableMapOf<String, String>()
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -85,9 +93,9 @@ class WatchService : Service() {
         watchers.filter { (id, watcher) -> wanted[id] != watcher.camera }.keys.forEach(::drop)
         for ((id, camera) in wanted) {
             if (id in watchers) continue
-            states[id] = "connecting"
+            Watch.states[id] = "connecting"
             watchers[id] = CameraWatcher(applicationContext, camera) { state, recorder ->
-                states[id] = recorder.problem ?: if (recorder.recording) "recording" else state
+                Watch.states[id] = recorder.problem ?: if (recorder.recording) Watch.RECORDING else state
                 Watch.status[id] = recorder
                 show()
             }
@@ -106,7 +114,7 @@ class WatchService : Service() {
 
     private fun drop(id: String) {
         watchers.remove(id)?.stop()
-        states.remove(id)
+        Watch.states.remove(id)
         Watch.status.remove(id)
     }
 
@@ -129,7 +137,7 @@ class WatchService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Background recording", NotificationManager.IMPORTANCE_LOW),
         )
-        val lines = watchers.values.map { "${it.camera.name}: ${states[it.camera.id]}" }
+        val lines = watchers.values.map { "${it.camera.name}: ${Watch.states[it.camera.id]}" }
         val open = PendingIntent.getActivity(
             this,
             0,

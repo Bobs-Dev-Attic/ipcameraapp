@@ -41,6 +41,8 @@ class CameraWatcher(
     private var reader: ImageReader? = null
     private var variant = Connections.variant(camera)
     private var failures = 0
+
+    @Volatile
     private var stopped = false
     private var retryPending = false
 
@@ -100,7 +102,7 @@ class CameraWatcher(
                 if (playbackState == Player.STATE_READY) {
                     failures = 0
                     Connections.worked(camera, variant)
-                    if (!detectionFailed) set("watching")
+                    if (!detectionFailed) set(WATCHING)
                 }
                 if (playbackState == Player.STATE_ENDED) retry()
             }
@@ -161,6 +163,7 @@ class CameraWatcher(
 
     /** Runs for every frame, so that the decoder always gets its buffers back. */
     private fun look(image: Image) {
+        if (stopped) return
         val now = SystemClock.elapsedRealtime()
         lastFrame = now
         if (detectionFailed || now < nextLook) return
@@ -184,12 +187,13 @@ class CameraWatcher(
         return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
-    private companion object {
-        const val BACKGROUND_DETECT_RATE = 2
-        const val FIRST_RETRY_MS = 3_000L
-        const val LAST_RETRY_MS = 60_000L
-        const val CHECK_MS = 15_000L
-        const val SILENCE_MS = 30_000L
+    companion object {
+        const val WATCHING = "watching"
+        private const val BACKGROUND_DETECT_RATE = 2
+        private const val FIRST_RETRY_MS = 3_000L
+        private const val LAST_RETRY_MS = 60_000L
+        private const val CHECK_MS = 15_000L
+        private const val SILENCE_MS = 30_000L
     }
 }
 

@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.12.1 - 2026-12-24
+
+- Detections are saved by the open app when background recording is on but cannot reach the camera. Before, nothing was saved
+- Saved clips shows what each camera saves, or why it does not
+- The preview says why a clip could not be saved, or that background recording has a problem
+
 ## 0.12.0 - 2026-12-24
 
 - Cameras can keep detecting and recording while the app is closed or the screen is off, set per camera on the Detect tab

@@ -93,7 +93,11 @@ private fun App() {
             onBack = { open(Screen.LIST, null) },
         )
 
-        screen == Screen.SAVED -> SavedScreen(cameras, onBack = { open(Screen.LIST, null) })
+        screen == Screen.SAVED -> SavedScreen(
+            cameras = cameras,
+            onEdit = { open(Screen.EDIT, it) },
+            onBack = { open(Screen.LIST, null) },
+        )
 
         screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
 
