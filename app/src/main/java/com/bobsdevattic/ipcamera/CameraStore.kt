@@ -21,12 +21,14 @@ class CameraStore(context: Context) {
                 password = SecretBox.decrypt(json.getString("password")),
                 channel = json.getInt("channel"),
                 customPath = json.getString("customPath"),
-                // Cameras saved by version 0.1 lack the settings below.
+                // Cameras saved by older versions lack some of the settings below.
                 preview = json.optBoolean("preview", true),
                 liveStream = StreamType.entries.find { it.name == json.optString("liveStream") } ?: StreamType.SUB,
                 soundOn = json.optBoolean("soundOn", false),
                 preferUdp = json.optBoolean("preferUdp", false),
                 bufferMs = json.optInt("bufferMs", Camera.DEFAULT_BUFFER_MS),
+                flipHorizontal = json.optBoolean("flipHorizontal", false),
+                flipVertical = json.optBoolean("flipVertical", false),
             )
         }
     }
@@ -48,7 +50,9 @@ class CameraStore(context: Context) {
                     .put("liveStream", it.liveStream.name)
                     .put("soundOn", it.soundOn)
                     .put("preferUdp", it.preferUdp)
-                    .put("bufferMs", it.bufferMs),
+                    .put("bufferMs", it.bufferMs)
+                    .put("flipHorizontal", it.flipHorizontal)
+                    .put("flipVertical", it.flipVertical),
             )
         }
         prefs.edit().putString(KEY, array.toString()).apply()
