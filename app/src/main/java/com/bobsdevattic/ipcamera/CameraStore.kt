@@ -29,6 +29,14 @@ class CameraStore(context: Context) {
                 bufferMs = json.optInt("bufferMs", Camera.DEFAULT_BUFFER_MS),
                 flipHorizontal = json.optBoolean("flipHorizontal", false),
                 flipVertical = json.optBoolean("flipVertical", false),
+                detect = json.optBoolean("detect", false),
+                detectModel = DetectModel.entries.find { it.name == json.optString("detectModel") } ?: DetectModel.FAST,
+                detectThreshold = json.optDouble("detectThreshold", Camera.DEFAULT_THRESHOLD.toDouble()).toFloat(),
+                detectMax = json.optInt("detectMax", 10),
+                detectRate = json.optInt("detectRate", 5),
+                detectGroups = json.optString("detectGroups").split(',')
+                    .mapNotNull { name -> ObjectGroup.entries.find { it.name == name } }
+                    .toSet(),
             )
         }
     }
@@ -52,7 +60,13 @@ class CameraStore(context: Context) {
                     .put("preferUdp", it.preferUdp)
                     .put("bufferMs", it.bufferMs)
                     .put("flipHorizontal", it.flipHorizontal)
-                    .put("flipVertical", it.flipVertical),
+                    .put("flipVertical", it.flipVertical)
+                    .put("detect", it.detect)
+                    .put("detectModel", it.detectModel.name)
+                    .put("detectThreshold", it.detectThreshold.toDouble())
+                    .put("detectMax", it.detectMax)
+                    .put("detectRate", it.detectRate)
+                    .put("detectGroups", it.detectGroups.joinToString(",") { group -> group.name }),
             )
         }
         prefs.edit().putString(KEY, array.toString()).apply()

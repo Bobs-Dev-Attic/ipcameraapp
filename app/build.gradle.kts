@@ -23,6 +23,8 @@ android {
         val build = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionCode = build
         versionName = appVersion
+        // The detection runtime is large, so only 64-bit ARM phones are built for.
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "UPDATE_REPO", "\"bobs-dev-attic/ipcameraapp\"")
     }
 
@@ -40,6 +42,10 @@ android {
         buildTypes {
             getByName("release") { signingConfig = signingConfigs.getByName("release") }
         }
+    }
+
+    androidResources {
+        noCompress += "tflite"
     }
 
     buildFeatures {
@@ -68,5 +74,6 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.rtsp)
     implementation(libs.media3.ui)
+    implementation(libs.litert)
     testImplementation(libs.junit)
 }

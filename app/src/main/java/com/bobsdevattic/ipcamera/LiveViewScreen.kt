@@ -30,6 +30,8 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit) {
     var stream by rememberSaveable { mutableStateOf(camera.liveStream) }
     var muted by rememberSaveable { mutableStateOf(!camera.soundOn) }
 
+    var detect by rememberSaveable { mutableStateOf(camera.detect) }
+
     val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
@@ -50,6 +52,7 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit) {
                 translationY = zoom.y
             },
             muted = muted,
+            detect = detect,
         )
         // Gestures go on a layer of their own, above the player view and below the buttons.
         Box(
@@ -103,6 +106,7 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit) {
                     stream = if (stream == StreamType.SUB) StreamType.MAIN else StreamType.SUB
                 }) { Text(stream.label) }
             }
+            TextButton(onClick = { detect = !detect }) { Text(if (detect) "Detect: on" else "Detect: off") }
             TextButton(onClick = { muted = !muted }) { Text(if (muted) "Unmute" else "Mute") }
         }
     }

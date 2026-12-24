@@ -17,6 +17,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -33,8 +34,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
-private enum class EditTab(val title: String) { CONNECTION("Connection"), SETTINGS("Settings"), STATS("Stats") }
+private enum class EditTab(val title: String) { CONNECTION("Connection"), SETTINGS("Settings"), DETECT("Detect"), STATS("Stats") }
 
 private val BUFFER_CHOICES = listOf("Low delay" to 500, "Balanced" to 1_000, "Smooth" to 2_000)
 
@@ -87,6 +89,7 @@ fun CameraEditScreen(
                     onChannel = { channel = it },
                 )
                 EditTab.SETTINGS -> SettingsTab(draft) { draft = it }
+                EditTab.DETECT -> DetectTab(draft) { draft = it }
                 EditTab.STATS -> if (camera != null) StatsTab(camera)
             }
         }
@@ -170,13 +173,52 @@ private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
 }
 
 @Composable
+private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
+    Toggle("Detect objects in full screen", draft.detect) { onDraft(draft.copy(detect = it)) }
+    Choice("Model", DetectModel.entries.map { it.label to it }, draft.detectModel) {
+        onDraft(draft.copy(detectModel = it))
+    }
+    Text("Confidence needed: ${(draft.detectThreshold * 100).roundToInt()}%")
+    Slider(
+        value = draft.detectThreshold,
+        onValueChange = { onDraft(draft.copy(detectThreshold = it)) },
+        valueRange = 0.2f..0.8f,
+    )
+    Text("Most boxes at once: ${draft.detectMax}")
+    Slider(
+        value = draft.detectMax.toFloat(),
+        onValueChange = { onDraft(draft.copy(detectMax = it.roundToInt())) },
+        valueRange = 1f..20f,
+    )
+    Choice("Frames checked per second", listOf(1, 2, 5, 10).map { "$it" to it }, draft.detectRate) {
+        onDraft(draft.copy(detectRate = it))
+    }
+    Text("Look for (all off means everything)")
+    ObjectGroup.entries.forEach { group ->
+        Toggle(group.label, group in draft.detectGroups) { on ->
+            onDraft(draft.copy(detectGroups = if (on) draft.detectGroups + group else draft.detectGroups - group))
+        }
+    }
+    Text(
+        "Detection runs on this phone. It uses more battery, especially with the accurate model.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
 private fun StatsTab(camera: Camera) {
     var stream by rememberSaveable { mutableStateOf(StreamType.SUB) }
     var stats by remember(stream) { mutableStateOf(StreamStats()) }
     if (camera.customPath.isBlank()) {
         Choice("Stream", StreamType.entries.map { it.label to it }, stream) { stream = it }
     }
-    CameraVideo(camera, stream, Modifier.fillMaxWidth().aspectRatio(16f / 9f), onStats = { stats = it })
+    CameraVideo(
+        camera,
+        stream,
+        Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        detect = camera.detect,
+        onStats = { stats = it },
+    )
     Stat("Resolution", stats.resolution)
     Stat("Video codec", stats.videoCodec)
     Stat("Audio codec", stats.audioCodec)
