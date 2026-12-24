@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.13.0 - 2026-12-24
+
+- Press and hold a camera on the Cameras page, then drag it, to change the order
+- A layout button at the top right steps through large, grid, large video only and grid video only
+
 ## 0.12.1 - 2026-12-24
 
 - Detections are saved by the open app when background recording is on but cannot reach the camera. Before, nothing was saved

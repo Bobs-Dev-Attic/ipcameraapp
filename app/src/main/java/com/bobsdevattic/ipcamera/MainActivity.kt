@@ -128,6 +128,7 @@ private fun App() {
             onDetect = { camera, on ->
                 update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
             },
+            onReorder = ::update,
         )
     }
 }
