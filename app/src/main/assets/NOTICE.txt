@@ -2,3 +2,7 @@ efficientdet_lite0_int8.tflite, efficientdet_lite2_int8.tflite, labels.txt
 EfficientDet-Lite object detection models trained on COCO, distributed by Google (MediaPipe).
 https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector
 Licensed under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+App icons
+Material Symbols by Google. https://github.com/google/material-design-icons
+Licensed under the Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

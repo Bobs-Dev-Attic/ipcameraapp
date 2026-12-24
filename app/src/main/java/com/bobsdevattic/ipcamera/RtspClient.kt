@@ -6,6 +6,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.UUID
 
 /**
  * A camera's answer to "what is at this path?".
@@ -27,7 +28,7 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
         val challenge = first.challenge()
         val realm = challenge?.let { parameter(it, "realm") }
         val last = if (first.status == 401 && login && challenge != null) {
-            exchange(socket, url, 2, authorize(challenge, url))
+            exchange(socket, url, 2, loginHeader(challenge, "DESCRIBE", url, username, password))
         } else {
             first
         }
@@ -35,11 +36,8 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
     }
 
     private class Response(val status: Int, val headers: List<Pair<String, String>>, val body: String) {
-        /** Digest is preferred, because Basic sends the password readable. */
-        fun challenge(): String? {
-            val offers = headers.filter { it.first == "www-authenticate" }.map { it.second }
-            return offers.find { it.startsWith("Digest", ignoreCase = true) } ?: offers.firstOrNull()
-        }
+        fun challenge(): String? =
+            strongest(headers.filter { it.first == "www-authenticate" }.map { it.second })
     }
 
     private fun exchange(socket: Socket, url: String, sequence: Int, authorization: String?): Response {
@@ -77,30 +75,7 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
         }
     }
 
-    private fun authorize(challenge: String, url: String): String {
-        if (!challenge.startsWith("Digest", ignoreCase = true)) {
-            return "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
-        }
-        val realm = parameter(challenge, "realm").orEmpty()
-        val nonce = parameter(challenge, "nonce").orEmpty()
-        val algorithm = parameter(challenge, "algorithm")
-        val hash = if (algorithm.equals("SHA-256", ignoreCase = true)) "SHA-256" else "MD5"
-        val quality = parameter(challenge, "qop")?.split(',')?.map { it.trim() }?.find { it == "auth" }
-        val user = digest(hash, "$username:$realm:$password")
-        val request = digest(hash, "DESCRIBE:$url")
-        val response =
-            digest(hash, if (quality == null) "$user:$nonce:$request" else "$user:$nonce:00000001:$CNONCE:auth:$request")
-        return buildString {
-            append("Digest username=\"$username\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$url\", response=\"$response\"")
-            if (algorithm != null) append(", algorithm=$algorithm")
-            if (quality != null) append(", qop=auth, nc=00000001, cnonce=\"$CNONCE\"")
-            parameter(challenge, "opaque")?.let { append(", opaque=\"$it\"") }
-        }
-    }
-
     companion object {
-        private const val CNONCE = "6970636d"
-
         fun digest(algorithm: String, text: String): String =
             MessageDigest.getInstance(algorithm).digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -112,5 +87,34 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
         fun videoCodec(description: String): String? =
             Regex("""a=rtpmap:\d+ ([A-Za-z0-9.\-]+)/""")
                 .find(description.substringAfter("m=video", ""))?.groupValues?.get(1)?.uppercase()
+    }
+}
+
+/** Picks from the logins a camera offers. Digest is preferred, because Basic sends the password readable. */
+fun strongest(challenges: List<String>): String? =
+    challenges.find { it.startsWith("Digest", ignoreCase = true) } ?: challenges.firstOrNull()
+
+/** The Authorization header that answers [challenge] for one request. */
+fun loginHeader(challenge: String, method: String, uri: String, username: String, password: String): String {
+    if (!challenge.startsWith("Digest", ignoreCase = true)) {
+        return "Basic " + Base64.getEncoder().encodeToString("$username:$password".toByteArray())
+    }
+    val realm = RtspClient.parameter(challenge, "realm").orEmpty()
+    val nonce = RtspClient.parameter(challenge, "nonce").orEmpty()
+    val algorithm = RtspClient.parameter(challenge, "algorithm")
+    val hash = if (algorithm.equals("SHA-256", ignoreCase = true)) "SHA-256" else "MD5"
+    val quality = RtspClient.parameter(challenge, "qop")?.split(',')?.map { it.trim() }?.find { it == "auth" }
+    val cnonce = UUID.randomUUID().toString().take(8)
+    val user = RtspClient.digest(hash, "$username:$realm:$password")
+    val request = RtspClient.digest(hash, "$method:$uri")
+    val response = RtspClient.digest(
+        hash,
+        if (quality == null) "$user:$nonce:$request" else "$user:$nonce:00000001:$cnonce:auth:$request",
+    )
+    return buildString {
+        append("Digest username=\"$username\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\", response=\"$response\"")
+        if (algorithm != null) append(", algorithm=$algorithm")
+        if (quality != null) append(", qop=auth, nc=00000001, cnonce=\"$cnonce\"")
+        RtspClient.parameter(challenge, "opaque")?.let { append(", opaque=\"$it\"") }
     }
 }

@@ -1,5 +1,6 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -126,7 +127,10 @@ fun FindScreen(cameras: List<Camera>, onPick: (FoundCamera) -> Unit, onBack: () 
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Find cameras", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
+            Text("Find cameras", style = MaterialTheme.typography.headlineMedium)
+        }
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
@@ -143,11 +147,15 @@ fun FindScreen(cameras: List<Camera>, onPick: (FoundCamera) -> Unit, onBack: () 
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = range != null, onClick = { start(range) }) { Text("Search range") }
+            Button(enabled = range != null, onClick = { start(range) }) {
+                IconLabel(R.drawable.ic_search, "Search range")
+            }
             if (searching) {
-                TextButton(onClick = { stopped = true }) { Text("Stop") }
+                TextButton(onClick = { stopped = true }) { IconLabel(R.drawable.ic_stop, "Stop") }
             } else {
-                TextButton(onClick = { start(null) }) { Text("Search this network") }
+                TextButton(onClick = { start(null) }) {
+                    IconLabel(R.drawable.ic_refresh, "This network")
+                }
             }
         }
         if (searching && total > 0) {
@@ -173,6 +181,5 @@ fun FindScreen(cameras: List<Camera>, onPick: (FoundCamera) -> Unit, onBack: () 
                 }
             }
         }
-        TextButton(onClick = onBack) { Text("Back") }
     }
 }

@@ -1,5 +1,7 @@
 package com.bobsdevattic.ipcamera
 
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /** A camera of a known [brand], or one reached by a custom RTSP path. */
@@ -8,6 +10,8 @@ data class Camera(
     val name: String,
     val host: String,
     val port: Int = DEFAULT_PORT,
+    /** Where the camera answers HTTP, which is how recordings are listed. */
+    val webPort: Int = DEFAULT_WEB_PORT,
     val username: String = "admin",
     val password: String = "",
     val channel: Int = 1,
@@ -53,21 +57,31 @@ data class Camera(
             bufferMs = bufferMs,
         )
 
+    /** The host as it is written in a URL. */
+    val urlHost: String get() = if (':' in host && !host.startsWith("[")) "[$host]" else host
+
+    /** Recordings can only be found on cameras of a known brand. */
+    val hasRecordings: Boolean get() = customPath.isBlank()
+
     /** The returned URL contains the password: never log or display it. */
-    fun rtspUrl(stream: StreamType, variant: Int = 0): String {
-        val credentials =
-            if (username.isEmpty()) "" else "${encode(username)}:${encode(password)}@"
-        val address = if (':' in host && !host.startsWith("[")) "[$host]" else host
-        val path = if (customPath.isBlank()) {
-            brand.path(channel, stream, variant)
-        } else {
-            customPath.trim().removePrefix("/")
-        }
-        return "rtsp://$credentials$address:$port/$path"
+    fun rtspUrl(stream: StreamType, variant: Int = 0): String =
+        url(if (customPath.isBlank()) brand.path(channel, stream, variant) else customPath.trim().removePrefix("/"))
+
+    /** Plays a Lorex or Dahua camera's own recording. The URL contains the password, as in [rtspUrl]. */
+    fun playbackUrl(start: LocalDateTime, end: LocalDateTime): String = url(
+        "cam/playback?channel=$channel&subtype=0" +
+            "&starttime=${start.format(PLAYBACK_TIME)}&endtime=${end.format(PLAYBACK_TIME)}",
+    )
+
+    private fun url(path: String): String {
+        val credentials = if (username.isEmpty()) "" else "${encode(username)}:${encode(password)}@"
+        return "rtsp://$credentials$urlHost:$port/$path"
     }
 
     companion object {
         const val DEFAULT_PORT = 554
+        const val DEFAULT_WEB_PORT = 80
+        private val PLAYBACK_TIME = DateTimeFormatter.ofPattern("yyyy_MM_dd_HH_mm_ss")
         const val DEFAULT_BUFFER_MS = 500
         const val DEFAULT_THRESHOLD = 0.45f
 

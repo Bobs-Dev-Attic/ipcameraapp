@@ -3,6 +3,13 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.9.0 - 2026-12-24
+
+- Recordings screen: browse the camera's memory card by day and play recordings (Lorex/Dahua and Reolink)
+- Web port setting, used to list recordings
+- Buttons use icons; press and hold one to see what it does
+- Deleting a camera asks first
+
 ## 0.8.0 - 2026-12-24
 
 - Auto-detect on the Connection tab works out the camera's port, type and streams

@@ -1,5 +1,6 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,14 +60,33 @@ fun CameraEditScreen(
     var draft by remember { mutableStateOf(initial) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var channel by remember { mutableStateOf(initial.channel.toString()) }
+    var webPort by remember { mutableStateOf(initial.webPort.toString()) }
     var tab by rememberSaveable { mutableStateOf(EditTab.CONNECTION) }
 
     val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
+    val webPortNumber = webPort.toIntOrNull()?.takeIf { it in 1..65535 }
     val channelNumber = channel.toIntOrNull()?.takeIf { it >= 1 }
     val hostValid = draft.host.isNotBlank() && draft.host.trim().none { it.isWhitespace() || it in "/@?#" }
-    val valid = draft.name.isNotBlank() && hostValid && portNumber != null && channelNumber != null
+    val valid = draft.name.isNotBlank() && hostValid && portNumber != null &&
+        webPortNumber != null && channelNumber != null
     // A camera that is not saved yet has nothing to measure.
     val tabs = if (camera == null) EditTab.entries - EditTab.STATS else EditTab.entries
+
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            text = { Text("Delete ${initial.name} from this app?") },
+            confirmButton = {
+                TextButton(onClick = onDelete) {
+                    IconLabel(R.drawable.ic_delete, "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { IconLabel(R.drawable.ic_close, "Keep") }
+            },
+        )
+    }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Text(
@@ -90,6 +110,8 @@ fun CameraEditScreen(
                     channel = channel,
                     onDraft = { draft = it },
                     onPort = { port = it },
+                    webPort = webPort,
+                    onWebPort = { webPort = it },
                     onChannel = { channel = it },
                     // Auto-detect needs an address; the other fields have usable defaults.
                     toDetect = draft.copy(
@@ -120,9 +142,11 @@ fun CameraEditScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (camera != null) {
-                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                IconAction(R.drawable.ic_delete, "Delete camera", tint = MaterialTheme.colorScheme.error) {
+                    confirmDelete = true
+                }
             }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            IconAction(R.drawable.ic_close, "Cancel", onClick = onCancel)
             Button(
                 enabled = valid,
                 modifier = Modifier.weight(1f),
@@ -132,13 +156,14 @@ fun CameraEditScreen(
                             name = draft.name.trim(),
                             host = draft.host.trim(),
                             port = portNumber!!,
+                            webPort = webPortNumber!!,
                             username = draft.username.trim(),
                             channel = channelNumber!!,
                             customPath = draft.customPath.trim(),
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { IconLabel(R.drawable.ic_check, "Save") }
         }
     }
 }
@@ -150,6 +175,8 @@ private fun ConnectionTab(
     channel: String,
     onDraft: (Camera) -> Unit,
     onPort: (String) -> Unit,
+    webPort: String,
+    onWebPort: (String) -> Unit,
     onChannel: (String) -> Unit,
     toDetect: Camera?,
     onDetected: (Camera) -> Unit,
@@ -180,10 +207,13 @@ private fun ConnectionTab(
         { onDraft(draft.copy(password = it)) },
         KeyboardType.Password,
         if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconAction(
+                if (showPassword) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                if (showPassword) "Hide password" else "Show password",
+            ) { showPassword = !showPassword }
+        },
     )
-    TextButton(onClick = { showPassword = !showPassword }) {
-        Text(if (showPassword) "Hide password" else "Show password")
-    }
     Button(
         enabled = toDetect != null && !detecting,
         modifier = Modifier.fillMaxWidth(),
@@ -201,8 +231,14 @@ private fun ConnectionTab(
                 }
             }
         },
-    ) { Text(if (detecting) "Checking the camera…" else "Auto-detect type and streams") }
+    ) {
+        IconLabel(
+            R.drawable.ic_auto_fix_high,
+            if (detecting) "Checking the camera…" else "Auto-detect type and streams",
+        )
+    }
     outcome?.let { Text(it) }
+    Field("Web port (HTTP, for recordings)", webPort, onWebPort, KeyboardType.Number)
     Field("Channel (1 unless connecting through an NVR)", channel, onChannel, KeyboardType.Number)
     Field(
         "Custom RTSP path (normally blank)",
@@ -319,6 +355,7 @@ private fun Field(
     onValueChange: (String) -> Unit,
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -327,6 +364,7 @@ private fun Field(
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
         visualTransformation = visualTransformation,
+        trailingIcon = trailingIcon,
         modifier = Modifier.fillMaxWidth(),
     )
 }

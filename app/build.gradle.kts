@@ -76,4 +76,6 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.litert)
     testImplementation(libs.junit)
+    // Android's own JSON classes are empty stubs in unit tests.
+    testImplementation(libs.json)
 }
