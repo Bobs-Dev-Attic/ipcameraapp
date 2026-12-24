@@ -1,5 +1,16 @@
 package com.bobsdevattic.ipcamera
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -336,19 +347,63 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
         if (record.mode == RecordMode.CLIP) record.wait else record.wait.coerceAtLeast(10),
     ) { change(record.copy(wait = it)) }
     if (draft.customPath.isBlank()) {
-        Toggle("Save in HD (previews then use the HD stream)", record.hd) { change(record.copy(hd = it)) }
+        Toggle("Save in HD (uses more battery)", record.hd) { change(record.copy(hd = it)) }
     }
     Choice(
         "Storage for this camera (the oldest are deleted first)",
         listOf("500 MB" to 500, "1 GB" to 1024, "2 GB" to 2048, "5 GB" to 5120),
         record.limitMb,
     ) { change(record.copy(limitMb = it)) }
+    BackgroundFields(record.background) { change(record.copy(background = it)) }
     Text(
-        "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
-            "In full screen, the stream being shown is saved. Clips have no sound. " +
-            "Find them under Saved clips in the menu.",
+        (
+            if (record.background) {
+                "A notification shows while this runs, and its Stop button lasts until you next open the app. " +
+                    "The phone must be on the camera's network. This uses noticeably more battery, so keep the " +
+                    "phone charging when you can. "
+            } else {
+                "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
+                    "In full screen, the stream being shown is saved. "
+            }
+            ) + "Clips have no sound. Find them under Saved clips in the menu.",
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+/** The switch for recording with the app closed, and the two permissions that go with it. */
+@SuppressLint("BatteryLife") // Watching cameras with the screen off is what the exemption is for.
+@Composable
+private fun BackgroundFields(on: Boolean, onChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    // Without this permission it still runs, but its notification is hidden.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    Toggle("Keep recording when the app is closed", on) {
+        onChange(it)
+        if (it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    if (!on) return
+    var unrestricted by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        unrestricted = context.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(context.packageName)
+        onPauseOrDispose { }
+    }
+    if (!unrestricted) {
+        Text("Android may stop this to save battery unless you allow it to run unrestricted.")
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        "package:${context.packageName}".toUri(),
+                    ),
+                )
+            },
+        ) { IconLabel(R.drawable.ic_check, "Allow unrestricted battery use") }
+    }
 }
 
 @Composable

@@ -30,27 +30,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 private const val RETRY_DELAY_MS = 3_000L
-
-/**
- * Cameras whose login was refused since the app started. Previews leave them alone until they are
- * edited, because cameras lock the account after repeated failures.
- */
-private val rejectedLogins = mutableSetOf<Camera>()
-
-/** The path spelling that last played for each camera, so it is tried first. */
-private val workingVariants = mutableMapOf<String, Int>()
 
 /**
  * Plays one camera's live stream, reconnecting after failures. A [preview] has no sound and does
@@ -75,7 +62,7 @@ fun CameraVideo(
     val connection = camera.connection
     val tap = remember { StreamTap() }
     var attempt by remember { mutableIntStateOf(0) }
-    var variant by remember(connection) { mutableIntStateOf(workingVariants[camera.id] ?: 0) }
+    var variant by remember(connection) { mutableIntStateOf(Connections.variant(camera)) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -87,50 +74,31 @@ fun CameraVideo(
         error = null
         rejected = false
         var exo: ExoPlayer? = null
-        if (preview && connection in rejectedLogins) {
+        if (preview && Connections.isRejected(camera)) {
             buffering = false
             rejected = true
             error = "Login rejected. Edit the camera."
         } else {
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(camera.bufferMs, camera.bufferMs * 4, camera.bufferMs / 2, camera.bufferMs)
-                .build()
-            val created = ExoPlayer.Builder(context, tap.renderers(context)).setLoadControl(loadControl).build()
+            val created = cameraPlayer(context, camera, stream, variant, tap, sound = !preview)
             created.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     buffering = playbackState == Player.STATE_BUFFERING
                     if (playbackState == Player.STATE_READY) {
                         error = null
-                        rejectedLogins.remove(connection)
-                        workingVariants[camera.id] = variant
+                        Connections.worked(camera, variant)
                     }
                     if (playbackState == Player.STATE_ENDED) error = "The camera ended the stream."
                 }
 
                 override fun onPlayerError(playbackError: PlaybackException) {
                     buffering = false
-                    val status = rtspStatus(causes(playbackError))
+                    val status = playbackError.cameraStatus()
                     rejected = status == 401
-                    if (rejected) rejectedLogins.add(connection)
-                    // The camera answered but refused the path: try its other spelling next time.
-                    if (status != null && !rejected && camera.customPath.isBlank()) {
-                        variant = (variant + 1) % camera.brand.variants
-                    }
+                    variant = Connections.failed(camera, variant, status)
                     error = describe(playbackError, status)
                 }
             })
-            if (preview) {
-                created.trackSelectionParameters = created.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                    .build()
-            }
-            val source = RtspMediaSource.Factory()
-                .setForceUseRtpTcp(!camera.preferUdp)
-                .setTimeoutMs(10_000)
-                .createMediaSource(MediaItem.fromUri(camera.rtspUrl(stream, variant)))
-            created.setMediaSource(source)
             created.volume = if (muted) 0f else 1f
-            created.playWhenReady = true
             buffering = true
             created.prepare()
             exo = created
@@ -170,7 +138,10 @@ fun CameraVideo(
     var detectionProblem by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<DetectionRecorder?>(null) }
     var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
-    val recording = detect && camera.record.mode != RecordMode.OFF
+    // Background recording also covers the time the app is open.
+    val watched = camera.watched && Watch.running
+    val recording = detect && camera.record.mode != RecordMode.OFF && !watched
+    val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
     LifecycleStartEffect(recording, camera.id, camera.record, camera.flipHorizontal, camera.flipVertical) {
         val active = if (recording) DetectionRecorder(context, camera, tap) { recorderStatus = it } else null
@@ -190,12 +161,12 @@ fun CameraVideo(
                 detections = it
                 if (it != null) {
                     val size = player?.videoSize
-                    recorder?.onDetected(
-                        it.objects,
-                        playerView?.videoSurfaceView as? TextureView,
-                        size?.width ?: 0,
-                        size?.height ?: 0,
-                    )
+                    recorder?.onDetected(it.objects) {
+                        val view = playerView?.videoSurfaceView as? TextureView
+                        if (view == null || size == null || size.width == 0) return@onDetected null
+                        view.getBitmap(size.width, size.height)
+                            ?.let { frame -> flipped(frame, camera.flipHorizontal, camera.flipVertical) }
+                    }
                 }
             },
             onFailure = { detectionProblem = it },
@@ -224,9 +195,9 @@ fun CameraVideo(
                 ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
                 ?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
             val summary = listOfNotNull(
-                "● REC".takeIf { recorderStatus.recording },
+                "● REC".takeIf { saving.recording },
                 detectionProblem ?: count,
-                recorderStatus.problem,
+                saving.problem,
             ).joinToString(" · ")
             if (summary.isNotEmpty()) {
                 Text(
@@ -264,9 +235,6 @@ fun CameraVideo(
         }
     }
 }
-
-private fun causes(error: PlaybackException): String =
-    generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.joinToString("\n")
 
 /** Turns a playback failure into advice, without echoing the URL, which holds the password. */
 private fun describe(error: PlaybackException, status: Int?): String = when {
