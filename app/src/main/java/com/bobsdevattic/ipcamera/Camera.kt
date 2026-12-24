@@ -1,0 +1,55 @@
+package com.bobsdevattic.ipcamera
+
+import java.util.UUID
+
+/** A camera that speaks the Dahua-style RTSP path used by Lorex, or any custom RTSP path. */
+data class Camera(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val host: String,
+    val port: Int = DEFAULT_PORT,
+    val username: String = "admin",
+    val password: String = "",
+    val channel: Int = 1,
+    /** Blank means the Lorex/Dahua path. */
+    val customPath: String = "",
+) {
+    /** The returned URL contains the password: never log or display it. */
+    fun rtspUrl(stream: StreamType): String {
+        val credentials =
+            if (username.isEmpty()) "" else "${encode(username)}:${encode(password)}@"
+        val address = if (':' in host && !host.startsWith("[")) "[$host]" else host
+        val path = if (customPath.isBlank()) {
+            "cam/realmonitor?channel=$channel&subtype=${stream.subtype}"
+        } else {
+            customPath.trim().removePrefix("/")
+        }
+        return "rtsp://$credentials$address:$port/$path"
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 554
+
+        /** Percent-encodes everything outside the RFC 3986 unreserved set. */
+        private fun encode(value: String): String = buildString {
+            for (byte in value.toByteArray(Charsets.UTF_8)) {
+                val code = byte.toInt() and 0xFF
+                val char = code.toChar()
+                if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-._~") {
+                    append(char)
+                } else {
+                    append('%').append("%02X".format(code))
+                }
+            }
+        }
+    }
+}
+
+/** Reads the status from an RTSP failure message such as `DESCRIBE 401`. */
+fun rtspStatus(message: String): Int? =
+    Regex("""\b(?:OPTIONS|DESCRIBE|SETUP|PLAY) (\d{3})\b""").find(message)?.groupValues?.get(1)?.toInt()
+
+enum class StreamType(val subtype: Int, val label: String) {
+    MAIN(0, "Main (HD)"),
+    SUB(1, "Sub (SD)"),
+}
