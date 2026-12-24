@@ -3,6 +3,7 @@ package com.bobsdevattic.ipcamera
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,22 +11,34 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
+private enum class EditTab(val title: String) { CONNECTION("Connection"), SETTINGS("Settings"), STATS("Stats") }
+
+private val BUFFER_CHOICES = listOf("Low delay" to 500, "Balanced" to 1_000, "Smooth" to 2_000)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraEditScreen(
     camera: Camera?,
@@ -33,70 +46,165 @@ fun CameraEditScreen(
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(camera?.name ?: "Lorex LNE9252B") }
-    var host by remember { mutableStateOf(camera?.host ?: "") }
-    var port by remember { mutableStateOf((camera?.port ?: Camera.DEFAULT_PORT).toString()) }
-    var username by remember { mutableStateOf(camera?.username ?: "admin") }
-    var password by remember { mutableStateOf(camera?.password ?: "") }
-    var channel by remember { mutableStateOf((camera?.channel ?: 1).toString()) }
-    var customPath by remember { mutableStateOf(camera?.customPath ?: "") }
-    var showPassword by remember { mutableStateOf(false) }
+    val initial = remember(camera) { camera ?: Camera(name = "Lorex LNE9252B", host = "") }
+    // Edits live here, above the tabs, so switching tabs keeps them.
+    var draft by remember { mutableStateOf(initial) }
+    var port by remember { mutableStateOf(initial.port.toString()) }
+    var channel by remember { mutableStateOf(initial.channel.toString()) }
+    var tab by rememberSaveable { mutableStateOf(EditTab.CONNECTION) }
 
     val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
     val channelNumber = channel.toIntOrNull()?.takeIf { it >= 1 }
-    val hostValid = host.isNotBlank() && host.trim().none { it.isWhitespace() || it in "/@?#" }
-    val valid = name.isNotBlank() && hostValid && portNumber != null && channelNumber != null
+    val hostValid = draft.host.isNotBlank() && draft.host.trim().none { it.isWhitespace() || it in "/@?#" }
+    val valid = draft.name.isNotBlank() && hostValid && portNumber != null && channelNumber != null
+    // A camera that is not saved yet has nothing to measure.
+    val tabs = if (camera == null) EditTab.entries - EditTab.STATS else EditTab.entries
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Text(
-            if (camera == null) "Add camera" else "Edit camera",
+            if (camera == null) "Add camera" else camera.name,
             style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(16.dp),
         )
-        Field("Name", name, { name = it })
-        Field("IP address or hostname", host, { host = it }, KeyboardType.Uri)
-        Field("RTSP port", port, { port = it }, KeyboardType.Number)
-        Field("Username", username, { username = it }, KeyboardType.Email)
-        Field(
-            "Password",
-            password,
-            { password = it },
-            KeyboardType.Password,
-            if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-        )
-        TextButton(onClick = { showPassword = !showPassword }) {
-            Text(if (showPassword) "Hide password" else "Show password")
-        }
-        Field("Channel (1 unless connecting through an NVR)", channel, { channel = it }, KeyboardType.Number)
-        Field("Custom RTSP path (leave blank for Lorex)", customPath, { customPath = it }, KeyboardType.Uri)
-
-        Button(
-            enabled = valid,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                val base = camera ?: Camera(name = "", host = "")
-                onSave(
-                    base.copy(
-                        name = name.trim(),
-                        host = host.trim(),
-                        port = portNumber!!,
-                        username = username.trim(),
-                        password = password,
-                        channel = channelNumber!!,
-                        customPath = customPath.trim(),
-                    ),
-                )
-            },
-        ) { Text("Save") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            if (camera != null) {
-                TextButton(onClick = onDelete) {
-                    Text("Delete camera", color = MaterialTheme.colorScheme.error)
-                }
+        PrimaryTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0)) {
+            tabs.forEach {
+                Tab(selected = tab == it, onClick = { tab = it }, text = { Text(it.title) })
             }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (tab) {
+                EditTab.CONNECTION -> ConnectionTab(
+                    draft = draft,
+                    port = port,
+                    channel = channel,
+                    onDraft = { draft = it },
+                    onPort = { port = it },
+                    onChannel = { channel = it },
+                )
+                EditTab.SETTINGS -> SettingsTab(draft) { draft = it }
+                EditTab.STATS -> if (camera != null) StatsTab(camera)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (camera != null) {
+                TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            Button(
+                enabled = valid,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    onSave(
+                        draft.copy(
+                            name = draft.name.trim(),
+                            host = draft.host.trim(),
+                            port = portNumber!!,
+                            username = draft.username.trim(),
+                            channel = channelNumber!!,
+                            customPath = draft.customPath.trim(),
+                        ),
+                    )
+                },
+            ) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionTab(
+    draft: Camera,
+    port: String,
+    channel: String,
+    onDraft: (Camera) -> Unit,
+    onPort: (String) -> Unit,
+    onChannel: (String) -> Unit,
+) {
+    var showPassword by remember { mutableStateOf(false) }
+    Field("Name", draft.name, { onDraft(draft.copy(name = it)) })
+    Field("IP address or hostname", draft.host, { onDraft(draft.copy(host = it)) }, KeyboardType.Uri)
+    Field("RTSP port", port, onPort, KeyboardType.Number)
+    Field("Username", draft.username, { onDraft(draft.copy(username = it)) }, KeyboardType.Email)
+    Field(
+        "Password",
+        draft.password,
+        { onDraft(draft.copy(password = it)) },
+        KeyboardType.Password,
+        if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+    )
+    TextButton(onClick = { showPassword = !showPassword }) {
+        Text(if (showPassword) "Hide password" else "Show password")
+    }
+    Field("Channel (1 unless connecting through an NVR)", channel, onChannel, KeyboardType.Number)
+    Field(
+        "Custom RTSP path (leave blank for Lorex)",
+        draft.customPath,
+        { onDraft(draft.copy(customPath = it)) },
+        KeyboardType.Uri,
+    )
+}
+
+@Composable
+private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
+    Toggle("Live preview in the camera list", draft.preview) { onDraft(draft.copy(preview = it)) }
+    Toggle("Sound on in full screen", draft.soundOn) { onDraft(draft.copy(soundOn = it)) }
+    Toggle("Prefer UDP (try if video lags)", draft.preferUdp) { onDraft(draft.copy(preferUdp = it)) }
+    if (draft.customPath.isBlank()) {
+        Choice(
+            "Full screen starts with",
+            StreamType.entries.map { it.label to it },
+            draft.liveStream,
+        ) { onDraft(draft.copy(liveStream = it)) }
+    }
+    Choice("Buffering", BUFFER_CHOICES, draft.bufferMs) { onDraft(draft.copy(bufferMs = it)) }
+}
+
+@Composable
+private fun StatsTab(camera: Camera) {
+    var stream by rememberSaveable { mutableStateOf(StreamType.SUB) }
+    var stats by remember(stream) { mutableStateOf(StreamStats()) }
+    if (camera.customPath.isBlank()) {
+        Choice("Stream", StreamType.entries.map { it.label to it }, stream) { stream = it }
+    }
+    CameraVideo(camera, stream, Modifier.fillMaxWidth().aspectRatio(16f / 9f), onStats = { stats = it })
+    Stat("Resolution", stats.resolution)
+    Stat("Video codec", stats.videoCodec)
+    Stat("Audio codec", stats.audioCodec)
+    Stat("Frames per second", stats.framesPerSecond?.toString())
+    Stat("Data received", stats.kilobitsPerSecond?.let { "$it kbit/s" })
+    Stat("Dropped frames", stats.droppedFrames?.toString())
+    Stat("Reconnects", stats.reconnects.toString())
+    Text("Measured with the saved settings.", style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun Stat(label: String, value: String?) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f))
+        Text(value ?: "—")
+    }
+}
+
+@Composable
+private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun <T> Choice(label: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+    Text(label)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (text, value) ->
+            FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(text) })
         }
     }
 }

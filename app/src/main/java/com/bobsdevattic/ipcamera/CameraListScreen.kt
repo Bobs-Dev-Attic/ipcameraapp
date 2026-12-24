@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +49,20 @@ fun CameraListScreen(
                 Text("No cameras yet. Add one to start watching.")
             }
         } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Only the cards on screen play, each on the lighter sub stream.
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(300.dp),
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(cameras, key = { it.id }) { camera ->
                     Card(Modifier.fillMaxWidth().clickable { onView(camera) }) {
+                        if (camera.preview) Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                            CameraVideo(camera, StreamType.SUB, Modifier.fillMaxSize(), preview = true)
+                            // The player view would otherwise swallow taps meant for the card.
+                            Box(Modifier.matchParentSize().clickable { onView(camera) })
+                        }
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(camera.name, style = MaterialTheme.typography.titleMedium)
