@@ -32,16 +32,21 @@ fun FindScreen(cameras: List<Camera>, onPick: (FoundCamera) -> Unit, onBack: () 
     val found = remember { mutableStateMapOf<String, FoundCamera>() }
     var searching by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var searched by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(round) {
         found.clear()
         problem = null
+        searched = null
         searching = true
         try {
             val network = localNetwork()
             if (network == null) {
                 problem = "Connect to the Wi-Fi network the cameras are on, then search again."
             } else {
+                val own = network.address.hostAddress.orEmpty()
+                val hosts = subnetHosts(own, network.prefix)
+                searched = "This phone is $own. Searching ${hosts.firstOrNull()} to ${hosts.lastOrNull()}."
                 findCameras(network).collect {
                     // A reply without a name must not erase one already known.
                     if (it.name != null || it.host !in found) found[it.host] = it
@@ -61,6 +66,7 @@ fun FindScreen(cameras: List<Camera>, onPick: (FoundCamera) -> Unit, onBack: () 
     ) {
         Text("Find cameras", style = MaterialTheme.typography.headlineMedium)
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+        searched?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         problem?.let { Text(it) }
         if (!searching && problem == null && found.isEmpty()) {
             Text("No cameras found. Cameras plugged into a recorder's PoE ports are not visible here.")

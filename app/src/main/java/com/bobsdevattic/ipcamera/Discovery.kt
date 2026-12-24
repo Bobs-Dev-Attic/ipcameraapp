@@ -46,10 +46,10 @@ fun localNetwork(): LocalNetwork? {
     return null
 }
 
-/** The other addresses on the subnet. Larger networks are cut down to the 254 nearest. */
+/** The other addresses on the subnet. Larger networks are cut down to the 1022 nearest. */
 fun subnetHosts(address: String, prefix: Int): List<String> {
     val own = address.split('.').fold(0L) { total, part -> total * 256 + part.toInt() }
-    val bits = 32 - prefix.coerceIn(24, 30)
+    val bits = 32 - prefix.coerceIn(22, 30)
     val base = own shr bits shl bits
     return (1L until (1L shl bits) - 1)
         .map { base + it }
@@ -109,12 +109,12 @@ private suspend fun ProducerScope<FoundCamera>.probeOnvif(network: LocalNetwork)
 }
 
 private suspend fun ProducerScope<FoundCamera>.scanRtsp(network: LocalNetwork) = coroutineScope {
-    val limit = Semaphore(32)
+    val limit = Semaphore(64)
     subnetHosts(network.address.hostAddress.orEmpty(), network.prefix).map { host ->
         async {
             limit.withPermit {
                 try {
-                    Socket().use { it.connect(InetSocketAddress(host, Camera.DEFAULT_PORT), 600) }
+                    Socket().use { it.connect(InetSocketAddress(host, Camera.DEFAULT_PORT), 1_500) }
                     this@scanRtsp.send(FoundCamera(host))
                 } catch (_: IOException) {
                     // Nothing is listening there.

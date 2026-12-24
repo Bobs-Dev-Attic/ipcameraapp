@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.3.1 - 2026-12-24
+
+- Find cameras waits longer for each address and covers networks of up to 1022 addresses
+- Find cameras shows the phone's address and the range it is searching
+
 ## 0.3.0 - 2026-12-24
 
 - Add camera, Find cameras and App updates are in a menu at the top right
