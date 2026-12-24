@@ -32,6 +32,9 @@ class ClipBuffer(
 
     val recording: Boolean get() = writer != null
 
+    /** Whether there is video that a clip could start with. */
+    val ready: Boolean get() = frames.isNotEmpty()
+
     fun add(frame: Frame) {
         val previous = lastUs
         // The stream restarted, so what came before does not join up with this.

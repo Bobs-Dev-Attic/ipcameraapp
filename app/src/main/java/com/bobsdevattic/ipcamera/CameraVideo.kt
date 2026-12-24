@@ -138,8 +138,8 @@ fun CameraVideo(
     var detectionProblem by remember { mutableStateOf<String?>(null) }
     var recorder by remember { mutableStateOf<DetectionRecorder?>(null) }
     var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
-    // Background recording also covers the time the app is open.
-    val watched = camera.watched && Watch.running
+    // Background recording also covers the time the app is open, unless it is in trouble.
+    val watched = Watch.covers(camera)
     val recording = detect && camera.record.mode != RecordMode.OFF && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
@@ -198,6 +198,7 @@ fun CameraVideo(
                 "● REC".takeIf { saving.recording },
                 detectionProblem ?: count,
                 saving.problem,
+                if (camera.watched && !watched) "background: ${Watch.states[camera.id] ?: "stopped"}" else null,
             ).joinToString(" · ")
             if (summary.isNotEmpty()) {
                 Text(

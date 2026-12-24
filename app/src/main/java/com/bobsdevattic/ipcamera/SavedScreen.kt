@@ -56,7 +56,7 @@ private const val THUMBNAIL_WIDTH = 320
 
 /** Shows the clips and photos that detections saved on this phone. */
 @Composable
-fun SavedScreen(cameras: List<Camera>, onBack: () -> Unit) {
+fun SavedScreen(cameras: List<Camera>, onEdit: (Camera) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { SavedFiles(context.applicationContext) }
@@ -120,9 +120,18 @@ fun SavedScreen(cameras: List<Camera>, onBack: () -> Unit) {
         if (list == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else if (list.isEmpty()) {
-            Text("Nothing saved yet. To save clips or photos, edit a camera and choose what to save on the Detect tab.")
+            Text("Nothing saved yet. What each camera saves is set on its Detect tab.")
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(cameras, key = { it.id }) { camera ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(camera.name)
+                        Text(savingState(camera), style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
+                }
+            }
             items(list.orEmpty(), key = { it.file.path }) { item ->
                 Card(Modifier.fillMaxWidth().clickable { open = item }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,6 +147,18 @@ fun SavedScreen(cameras: List<Camera>, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Says whether detections on [camera] are saved, and if not, why. */
+private fun savingState(camera: Camera): String {
+    val what = if (camera.record.mode == RecordMode.PHOTO) "photos" else "video clips"
+    return when {
+        camera.record.mode == RecordMode.OFF -> "Not saving: \"Save on this phone\" is set to Nothing"
+        !camera.detect -> "Not saving: detection is off"
+        !camera.record.background -> "Saves $what while the camera is on screen"
+        Watch.covers(camera) -> "Saves $what, also with the app closed (${Watch.states[camera.id]})"
+        else -> "Background recording is not working: ${Watch.states[camera.id] ?: "stopped"}"
     }
 }
 

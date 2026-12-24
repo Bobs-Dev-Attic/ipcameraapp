@@ -119,6 +119,7 @@ class DetectionRecorder(
     private val worker = Executors.newSingleThreadExecutor()
     private var format: Format? = null
     private var nextPhoto = 0L
+    private var reported = RecorderStatus()
     private val clips = ClipBuffer(settings.before, settings.length, settings.wait, ::openClip)
 
     init {
@@ -138,7 +139,10 @@ class DetectionRecorder(
         if (names.isEmpty()) return
         val label = names.take(3).joinToString("+")
         if (settings.mode == RecordMode.CLIP) {
-            work { clips.trigger(label) }
+            work {
+                if (!clips.ready) throw IOException("no complete video has arrived from the camera yet")
+                clips.trigger(label)
+            }
             return
         }
         val now = SystemClock.elapsedRealtime()
@@ -171,8 +175,6 @@ class DetectionRecorder(
             // Closed in the meantime.
         }
     }
-
-    private var reported = RecorderStatus()
 
     private fun report(problem: String?) {
         // A problem stays up until a clip works again.
