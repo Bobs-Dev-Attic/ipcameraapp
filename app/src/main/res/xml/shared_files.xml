@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only files the app can share: what it saved when something was detected. -->
+<paths>
+    <external-files-path name="saved" path="saved/" />
+    <files-path name="saved_internal" path="saved/" />
+</paths>

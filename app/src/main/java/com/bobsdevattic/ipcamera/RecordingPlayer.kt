@@ -1,5 +1,6 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.media3.datasource.DefaultDataSource
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,7 +56,7 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
         } else {
             // The camera can take a while to prepare a file.
             val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(10_000).setReadTimeoutMs(30_000)
-            ProgressiveMediaSource.Factory(http).createMediaSource(item)
+            ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
         }
         val exo = ExoPlayer.Builder(context).build()
         exo.addListener(object : Player.Listener {
@@ -85,11 +84,7 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
         }
     }
 
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
 
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         AndroidView(

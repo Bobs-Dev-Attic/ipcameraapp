@@ -300,6 +300,55 @@ private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
         "Previews check at most 2 frames per second. Detection runs on this phone. It uses more battery, especially with the accurate model.",
         style = MaterialTheme.typography.bodySmall,
     )
+    RecordSettingsFields(draft, onDraft)
+}
+
+/** What to save on this phone when something is detected. */
+@Composable
+private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
+    val record = draft.record
+    fun change(new: RecordSettings) = onDraft(draft.copy(record = new))
+
+    Text("When something is detected", style = MaterialTheme.typography.titleMedium)
+    Choice("Save on this phone", RecordMode.entries.map { it.label to it }, record.mode) {
+        // Nothing can be saved without detection.
+        onDraft(draft.copy(record = record.copy(mode = it), detect = draft.detect || it != RecordMode.OFF))
+    }
+    if (record.mode == RecordMode.OFF) return
+    Text("Save for (all off means anything detected)")
+    ObjectGroup.entries.forEach { group ->
+        Toggle(group.label, group in record.groups) { on ->
+            change(record.copy(groups = if (on) record.groups + group else record.groups - group))
+        }
+    }
+    if (record.mode == RecordMode.CLIP) {
+        Choice("Seconds before the detection", listOf(0, 5, 10).map { "$it" to it }, record.before) {
+            change(record.copy(before = it))
+        }
+        Choice("Seconds after the detection", listOf(10, 20, 30, 60).map { "$it" to it }, record.length) {
+            change(record.copy(length = it))
+        }
+    }
+    Choice(
+        "Wait before saving again",
+        listOf("None" to 0, "10 s" to 10, "30 s" to 30, "1 min" to 60, "5 min" to 300)
+            .filter { it.second > 0 || record.mode == RecordMode.CLIP },
+        if (record.mode == RecordMode.CLIP) record.wait else record.wait.coerceAtLeast(10),
+    ) { change(record.copy(wait = it)) }
+    if (draft.customPath.isBlank()) {
+        Toggle("Save in HD (previews then use the HD stream)", record.hd) { change(record.copy(hd = it)) }
+    }
+    Choice(
+        "Storage for this camera (the oldest are deleted first)",
+        listOf("500 MB" to 500, "1 GB" to 1024, "2 GB" to 2048, "5 GB" to 5120),
+        record.limitMb,
+    ) { change(record.copy(limitMb = it)) }
+    Text(
+        "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
+            "In full screen, the stream being shown is saved. Clips have no sound. " +
+            "Find them under Saved clips in the menu.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.11.0 - 2026-12-24
+
+- Detections can save a photo or video clip on the phone. Choose the objects, clip length, seconds before the detection, wait, HD and a storage limit on the Detect tab
+- Saved clips screen in the menu, to play, share and delete them
+
 ## 0.10.0 - 2026-12-24
 
 - The detection count moved to the upper left, and the Detect tab can put it in any corner or hide it

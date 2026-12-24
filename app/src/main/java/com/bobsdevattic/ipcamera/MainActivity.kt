@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED }
 
 @Composable
 private fun App() {
@@ -85,6 +85,8 @@ private fun App() {
             onBack = { open(Screen.LIST, null) },
         )
 
+        screen == Screen.SAVED -> SavedScreen(cameras, onBack = { open(Screen.LIST, null) })
+
         screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
 
         screen == Screen.FIND -> FindScreen(
@@ -100,6 +102,7 @@ private fun App() {
         else -> CameraListScreen(
             updater = updater,
             onUpdates = { open(Screen.UPDATES, null) },
+            onSaved = { open(Screen.SAVED, null) },
             cameras = cameras,
             onAdd = {
                 foundHost = ""
