@@ -33,4 +33,15 @@ class CameraTest {
         assertEquals(401, rtspStatus("Source error\nDESCRIBE 401"))
         assertEquals(null, rtspStatus("failed to connect to /192.168.1.401 port 404"))
     }
+
+    @Test
+    fun reolinkPathsAndBrandGuess() {
+        val reolink = camera.copy(brand = CameraBrand.REOLINK)
+        val base = "rtsp://admin:secret1@192.168.1.50:554/"
+        assertEquals("${base}Preview_01_main", reolink.rtspUrl(StreamType.MAIN))
+        assertEquals("${base}h264Preview_01_sub", reolink.rtspUrl(StreamType.SUB, 1))
+        assertEquals("${base}h265Preview_01_main", reolink.rtspUrl(StreamType.MAIN, 2))
+        assertEquals(CameraBrand.REOLINK, CameraBrand.guess("IPC RLC-812A"))
+        assertEquals(CameraBrand.LOREX, CameraBrand.guess(null))
+    }
 }

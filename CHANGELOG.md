@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.7.0 - 2026-12-24
+
+- Reolink camera type (such as the RLC-812A) with HD and SD streams; older path spellings are tried automatically
+- Cameras found on the network that name themselves as Reolink are set up as Reolink
+
 ## 0.6.0 - 2026-12-24
 
 - Object detection in the full-screen view, run on the phone (EfficientDet-Lite0 or Lite2)

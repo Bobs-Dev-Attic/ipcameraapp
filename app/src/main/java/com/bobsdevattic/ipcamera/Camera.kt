@@ -2,7 +2,7 @@ package com.bobsdevattic.ipcamera
 
 import java.util.UUID
 
-/** A camera that speaks the Dahua-style RTSP path used by Lorex, or any custom RTSP path. */
+/** A camera of a known [brand], or one reached by a custom RTSP path. */
 data class Camera(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -11,8 +11,9 @@ data class Camera(
     val username: String = "admin",
     val password: String = "",
     val channel: Int = 1,
-    /** Blank means the Lorex/Dahua path. */
+    /** Blank means the brand's own path. */
     val customPath: String = "",
+    val brand: CameraBrand = CameraBrand.LOREX,
     /** Whether the camera list plays this camera. */
     val preview: Boolean = true,
     /** The stream the full-screen view opens with. */
@@ -37,12 +38,12 @@ data class Camera(
     val detectGroups: Set<ObjectGroup> = emptySet(),
 ) {
     /** The returned URL contains the password: never log or display it. */
-    fun rtspUrl(stream: StreamType): String {
+    fun rtspUrl(stream: StreamType, variant: Int = 0): String {
         val credentials =
             if (username.isEmpty()) "" else "${encode(username)}:${encode(password)}@"
         val address = if (':' in host && !host.startsWith("[")) "[$host]" else host
         val path = if (customPath.isBlank()) {
-            "cam/realmonitor?channel=$channel&subtype=${stream.subtype}"
+            brand.path(channel, stream, variant)
         } else {
             customPath.trim().removePrefix("/")
         }
@@ -72,6 +73,31 @@ data class Camera(
 /** Reads the status from an RTSP failure message such as `DESCRIBE 401`. */
 fun rtspStatus(message: String): Int? =
     Regex("""\b(?:OPTIONS|DESCRIBE|SETUP|PLAY) (\d{3})\b""").find(message)?.groupValues?.get(1)?.toInt()
+
+enum class CameraBrand(val label: String, val defaultName: String) {
+    LOREX("Lorex / Dahua", "Lorex LNE9252B"),
+    REOLINK("Reolink", "Reolink RLC-812A");
+
+    /** How many spellings of the path this brand's firmware versions are known by. */
+    val variants: Int get() = if (this == REOLINK) REOLINK_PREFIXES.size else 1
+
+    fun path(channel: Int, stream: StreamType, variant: Int): String = when (this) {
+        LOREX -> "cam/realmonitor?channel=$channel&subtype=${stream.subtype}"
+        REOLINK -> {
+            val prefix = REOLINK_PREFIXES[variant.mod(REOLINK_PREFIXES.size)]
+            val kind = if (stream == StreamType.MAIN) "main" else "sub"
+            "${prefix}Preview_${channel.toString().padStart(2, '0')}_$kind"
+        }
+    }
+
+    companion object {
+        private val REOLINK_PREFIXES = listOf("", "h264", "h265")
+
+        /** Guesses the brand from the name a discovered camera gives itself. */
+        fun guess(name: String?): CameraBrand =
+            if (name != null && listOf("reolink", "rlc-").any { it in name.lowercase() }) REOLINK else LOREX
+    }
+}
 
 enum class StreamType(val subtype: Int, val label: String) {
     MAIN(0, "Main (HD)"),
