@@ -261,7 +261,7 @@ private fun cameraActions(
     ) { onDetect(camera, !camera.detect) }.takeIf { camera.preview },
     MenuAction(
         R.drawable.ic_smartphone,
-        if (camera.watched) "Turn detection when app is closed off" else "Turn detection when app is closed on",
+        if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",
         if (camera.watched) DetectColor else null,
     ) { onBackground(camera, !camera.watched) },
     MenuAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) },
