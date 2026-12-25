@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
@@ -166,7 +168,7 @@ class WatchService : Service() {
         Watch.running = true
         review()
         // The app was opened, or it is time to look again.
-        if (away) askCameras()
+        if (away && isTime()) askCameras()
         return START_STICKY
     }
 
@@ -188,7 +190,7 @@ class WatchService : Service() {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         // Plugged in counts, because a full battery is no longer charging.
         val plugged = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-        return BatterySettings.load(this).pauseReason(plugged, networks.isNotEmpty(), away)
+        return BatterySettings.load(this).pauseReason(LocalTime.now(), plugged, networks.isNotEmpty(), away)
     }
 
     /** Goes on at once, but waits a little before pausing, as Wi-Fi may only be switching access points. */
@@ -208,21 +210,24 @@ class WatchService : Service() {
             main.removeCallbacks(checking)
             watchers.keys.toList().forEach(::drop)
             wanted.keys.forEach { Watch.states[it] = reason }
+            waitForStart()
             release()
         } else {
             hold()
-            watchers.filter { (id, watcher) -> wanted[id] != watcher.camera }.keys.forEach(::drop)
+            val onlyMotion = BatterySettings.load(this).onlyMotion
+            watchers.filter { (id, watcher) -> wanted[id] != watcher.camera || watcher.onlyMotion != onlyMotion }
+                .keys.forEach(::drop)
             if (resumed || watchers.isEmpty()) lastSeen = SystemClock.elapsedRealtime()
-            wanted.filterKeys { it !in watchers }.forEach { (id, camera) -> watch(id, camera) }
+            wanted.filterKeys { it !in watchers }.forEach { (id, camera) -> watch(id, camera, onlyMotion) }
             main.removeCallbacks(checking)
             main.postDelayed(checking, CHECK_MS)
         }
         show()
     }
 
-    private fun watch(id: String, camera: Camera) {
+    private fun watch(id: String, camera: Camera, onlyMotion: Boolean) {
         Watch.states[id] = "connecting"
-        watchers[id] = CameraWatcher(applicationContext, camera) { state, recorder ->
+        watchers[id] = CameraWatcher(applicationContext, camera, onlyMotion) { state, recorder ->
             Watch.states[id] = recorder.problem ?: if (recorder.recording) Watch.RECORDING else state
             Watch.status[id] = recorder
             show()
@@ -231,6 +236,11 @@ class WatchService : Service() {
 
     /** Notices that the phone is on some other Wi-Fi, where the cameras are not. */
     private fun checkCameras() {
+        // The scheduled time may be over.
+        if (!isTime()) {
+            review()
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (wanted.values.any(Watch::covers)) lastSeen = now
         if (now - lastSeen > AWAY_MS && BatterySettings.load(this).onlyHome) askCameras()
@@ -255,18 +265,33 @@ class WatchService : Service() {
                 if (!destroyed && on == networks) {
                     away = !answers
                     review()
-                    if (away && Watch.paused != null) {
-                        getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
-                            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                            SystemClock.elapsedRealtime() + LOOK_AGAIN_MS,
-                            lookAgain(),
-                        )
-                    }
+                    // Outside the schedule, its own alarm is already set.
+                    if (away && Watch.paused != null && isTime()) wakeIn(LOOK_AGAIN_MS)
                 }
                 if (awake.isHeld) awake.release()
             }
         }
     }
+
+    private fun isTime() = BatterySettings.load(this).isTime(LocalTime.now())
+
+    /** Makes sure that the phone is awake when the schedule starts. */
+    private fun waitForStart() {
+        if (isTime()) return
+        val left = BatterySettings.load(this).untilStart(LocalDateTime.now()).toMillis()
+        // The alarm may come late by three quarters of the wait. So the first ones are early, and
+        // each sets the next.
+        wakeIn(if (left > SHORT_WAIT_MS) left * 4 / 7 else left)
+        // On time if the phone happens to be awake.
+        main.removeCallbacks(reviewing)
+        main.postDelayed(reviewing, left)
+    }
+
+    private fun wakeIn(delay: Long) = getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+        SystemClock.elapsedRealtime() + delay,
+        lookAgain(),
+    )
 
     private fun lookAgain(): PendingIntent = PendingIntent.getService(
         this,
@@ -346,6 +371,7 @@ class WatchService : Service() {
         const val CHECK_MS = 60_000L
         const val AWAY_MS = 170_000L
         const val LOOK_AGAIN_MS = 15 * 60_000L
+        const val SHORT_WAIT_MS = 10 * 60_000L
         const val ASK_TIMEOUT_MS = 3_000
         const val ASK_LIMIT_MS = 15_000L
         const val CHANNEL = "watch"

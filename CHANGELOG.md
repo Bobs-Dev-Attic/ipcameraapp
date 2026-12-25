@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.19.0 - 2026-12-25
+
+- Battery saver: "Only at set times" runs detection with the app closed between two times each day
+- Battery saver: "Only when something moves" looks for objects only while the picture changes. Clocks drawn by the camera are ignored
+
 ## 0.18.0 - 2026-12-25
 
 - New Battery saver in the main menu, for detection with the app closed
