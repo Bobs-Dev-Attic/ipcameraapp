@@ -10,6 +10,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
+import android.Manifest
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,11 +66,23 @@ fun CameraListScreen(
     onEdit: (Camera) -> Unit,
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
+    onBackground: (Camera, Boolean) -> Unit,
     onReorder: (List<Camera>) -> Unit,
 ) {
     val context = LocalContext.current
     var layout by remember { mutableStateOf(CameraLayout.load(context)) }
     val hasCrash = remember { CrashReports.last(context) != null }
+    // Without this permission it still runs, but its notification is hidden.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val background = { camera: Camera, on: Boolean ->
+        onBackground(camera, on)
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val saves = camera.withBackground(true).record.mode.label.lowercase()
+        val said = if (on) "Detects and saves a $saves with the app closed" else "Detection with the app closed is off"
+        Toast.makeText(context, "${camera.name}: $said", Toast.LENGTH_LONG).show()
+    }
 
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
@@ -103,7 +120,7 @@ fun CameraListScreen(
             }
         } else {
             CameraGrid(cameras, layout, Modifier.weight(1f), onReorder, onView) { camera ->
-                cameraActions(camera, onEdit, onRecordings, onDetect)
+                cameraActions(camera, onEdit, onRecordings, onDetect, background)
             }
         }
         updater.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -235,12 +252,18 @@ private fun cameraActions(
     onEdit: (Camera) -> Unit,
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
+    onBackground: (Camera, Boolean) -> Unit,
 ): List<MenuAction> = listOfNotNull(
     MenuAction(
         R.drawable.ic_center_focus_strong,
         if (camera.detect) "Turn object detection off" else "Turn object detection on",
         if (camera.detect) DetectColor else null,
     ) { onDetect(camera, !camera.detect) }.takeIf { camera.preview },
+    MenuAction(
+        R.drawable.ic_smartphone,
+        if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",
+        if (camera.watched) DetectColor else null,
+    ) { onBackground(camera, !camera.watched) },
     MenuAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) },
     MenuAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) },
 )

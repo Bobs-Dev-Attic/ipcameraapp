@@ -70,6 +70,8 @@ fun SavedScreen(
     onBack: () -> Unit,
 ) {
     var open by remember { mutableStateOf<SavedFile?>(null) }
+    // Kept here, so that looking at a clip does not reset it.
+    var filter by remember { mutableStateOf(ClipFilter()) }
     open?.let { item ->
         SavedViewer(item, cameras.find { it.id == item.cameraId }) { open = null }
         return
@@ -82,7 +84,7 @@ fun SavedScreen(
             IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
             Text("Saved clips", style = MaterialTheme.typography.headlineMedium)
         }
-        SavedList(cameras, null, onEdit, onSaveClips) { open = it }
+        SavedList(cameras, null, filter, { filter = it }, onEdit, onSaveClips) { open = it }
     }
 }
 
@@ -128,6 +130,8 @@ private fun rememberGallerySave(): (SavedFile, String?) -> Unit {
 fun SavedList(
     cameras: List<Camera>,
     only: Camera?,
+    filter: ClipFilter,
+    onFilter: (ClipFilter) -> Unit,
     onEdit: (Camera) -> Unit,
     onSaveClips: (Camera) -> Unit,
     onOpen: (SavedFile) -> Unit,
@@ -170,6 +174,7 @@ fun SavedList(
     }
 
     val list = saved
+    val shown = remember(list, filter) { filter.apply(list.orEmpty()) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(if (only == null) cameras else listOf(only), key = { it.id }) { camera ->
             val used = remember(list) { list.orEmpty().filter { it.cameraId == camera.id }.sumOf { it.file.length() } }
@@ -179,13 +184,20 @@ fun SavedList(
             when {
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() -> Text("Nothing saved on this phone yet.")
-                else -> {
-                    val size = remember(list) { Formatter.formatShortFileSize(context, list.sumOf { it.file.length() }) }
-                    Text("${list.size} saved, $size", style = MaterialTheme.typography.bodySmall)
+                else -> Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val size = remember(shown) {
+                            Formatter.formatShortFileSize(context, shown.sumOf { it.file.length() })
+                        }
+                        val count = if (filter.count == 0) "${list.size} saved" else "${shown.size} of ${list.size} shown"
+                        Text("$count, $size", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        FilterButton(filter, list, if (only == null) cameras else emptyList(), onFilter)
+                    }
+                    if (shown.isEmpty()) Text("Nothing matches these filters.")
                 }
             }
         }
-        items(list.orEmpty(), key = { it.file.path }) { item ->
+        items(shown, key = { it.file.path }) { item ->
             Card(Modifier.fillMaxWidth().clickable { onOpen(item) }, border = BorderStroke(1.dp, DetectColor)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Thumbnail(item)

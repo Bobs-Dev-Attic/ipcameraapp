@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,7 +20,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +41,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 private val TIME = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
@@ -74,6 +70,9 @@ fun RecordingsScreen(
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<Recording?>(null) }
+    // Each tab has its own, as the card knows much less about its recordings.
+    var phoneFilter by remember { mutableStateOf(ClipFilter()) }
+    var cardFilter by remember { mutableStateOf(ClipFilter()) }
 
     LaunchedEffect(source, day, round, cardWanted) {
         if (!cardWanted) return@LaunchedEffect
@@ -143,13 +142,25 @@ fun RecordingsScreen(
             )
         }
         if (!onCard) {
-            SavedList(listOf(camera), camera, onEdit, onSaveClips) { open = it }
+            SavedList(listOf(camera), camera, phoneFilter, { phoneFilter = it }, onEdit, onSaveClips) { open = it }
         } else {
             DayPicker(day) { day = it }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             message?.let { Text(it) }
+            val shown = remember(recordings, cardFilter) {
+                val matching = recordings.filter { cardFilter.matchesTime(it.start) }
+                if (cardFilter.oldestFirst) matching.sortedBy { it.start } else matching.sortedByDescending { it.start }
+            }
+            if (recordings.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val count = if (cardFilter.count == 0) "${recordings.size}" else "${shown.size} of ${recordings.size}"
+                    Text("$count recordings", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    FilterButton(cardFilter, saved = null) { cardFilter = it }
+                }
+                if (shown.isEmpty()) Text("Nothing matches these filters.")
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(recordings, key = { it.start.toString() + it.end }) {
+                items(shown, key = { it.start.toString() + it.end }) {
                     Card(Modifier.fillMaxWidth().clickable { playing = it }) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(painterResource(R.drawable.ic_sd), contentDescription = null)
@@ -185,17 +196,9 @@ private fun DayPicker(day: LocalDate, onDay: (LocalDate) -> Unit) {
         }
     }
     if (choosing) {
-        // The picker counts in UTC milliseconds.
-        val state = rememberDatePickerState(TimeUnit.DAYS.toMillis(day.toEpochDay()))
-        DatePickerDialog(
-            onDismissRequest = { choosing = false },
-            confirmButton = {
-                IconAction(R.drawable.ic_check, "Choose day") {
-                    state.selectedDateMillis?.let { onDay(LocalDate.ofEpochDay(TimeUnit.MILLISECONDS.toDays(it))) }
-                    choosing = false
-                }
-            },
-            dismissButton = { IconAction(R.drawable.ic_close, "Cancel") { choosing = false } },
-        ) { DatePicker(state) }
+        PickDay(day, onDismiss = { choosing = false }) {
+            onDay(it)
+            choosing = false
+        }
     }
 }

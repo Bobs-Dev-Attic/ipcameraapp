@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.17.0 - 2026-12-25
+
+- Each camera's menu can turn detection with the app closed on and off
+- Recordings and Saved clips can be filtered by object, type, camera, date and time of day, and sorted oldest or newest first. Memory card recordings can be filtered by time of day and sorted
+
 ## 0.16.0 - 2026-12-25
 
 - On the Cameras page, each camera's buttons are now in one menu behind three dots, in every layout. The video-only layouts have it in a corner of the picture
