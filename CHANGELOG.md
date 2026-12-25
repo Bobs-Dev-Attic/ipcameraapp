@@ -7,6 +7,7 @@ fixes the last one.
 
 - Fixes a crash when a camera sends an unexpected message while a recording plays
 - The last crash report stays in the menu, so it can still be shared later
+- App updates work without a GitHub token, and say that the app closes to install
 - Auto-detect and object detection show unexpected errors instead of crashing
 
 ## 0.14.2 - 2026-12-25

@@ -62,9 +62,8 @@ you chose) and `KEYSTORE_BASE64` (the output of `base64 -w0 release.jks`; on mac
 ### On the phone
 
 1. Download `ipcamera.apk` from the latest release and install it.
-2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to this
-   repository, with **Contents: Read-only**.
-3. In the app, open **App updates**, paste the token and tap **Save and check for updates**.
+2. The app checks for updates when it opens, or from **App updates** in its menu. No GitHub token is needed
+   while this repository is public.
 
 The app then checks each time it starts. Android may ask you to allow installs from this app, and to
 confirm an update. A debug build cannot be updated by a release build; uninstall it first.
