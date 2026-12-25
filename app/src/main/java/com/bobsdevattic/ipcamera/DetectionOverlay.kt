@@ -81,6 +81,8 @@ fun DetectionLoop(
             throw e
         } catch (e: Exception) {
             onFailure("Detection failed: ${e.message}")
+        } catch (_: OutOfMemoryError) {
+            onFailure("Detection stopped: not enough memory")
         } finally {
             detector?.close()
         }

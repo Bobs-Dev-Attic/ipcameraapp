@@ -48,6 +48,7 @@ fun CameraListScreen(
     updater: Updater,
     onUpdates: () -> Unit,
     onSaved: () -> Unit,
+    onCrash: () -> Unit,
     cameras: List<Camera>,
     onAdd: () -> Unit,
     onFind: () -> Unit,
@@ -59,6 +60,7 @@ fun CameraListScreen(
 ) {
     val context = LocalContext.current
     var layout by remember { mutableStateOf(CameraLayout.load(context)) }
+    val hasCrash = remember { CrashReports.last(context) != null }
 
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
@@ -83,11 +85,12 @@ fun CameraListScreen(
                 var open by remember { mutableStateOf(false) }
                 IconAction(R.drawable.ic_more, "Menu") { open = true }
                 DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    listOf(
+                    listOfNotNull(
                         Triple(R.drawable.ic_add, "Add camera", onAdd),
                         Triple(R.drawable.ic_travel_explore, "Find cameras", onFind),
                         Triple(R.drawable.ic_photo_library, "Saved clips", onSaved),
                         Triple(R.drawable.ic_system_update, "App updates", onUpdates),
+                        Triple(R.drawable.ic_share, "Last crash report", onCrash).takeIf { hasCrash },
                     )
                         .forEach { (icon, label, action) ->
                             DropdownMenuItem(

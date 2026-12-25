@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                         UpdateScreen(updater, onBack = { updating = false })
                     } else {
                         CrashScreen(crash, onUpdates = { updating = true }) {
-                            CrashReports.dismiss(applicationContext)
+                            CrashReports.dismiss(applicationContext, crash)
                             report = null
                         }
                     }
@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED, CRASH }
 
 @Composable
 private fun App() {
@@ -120,6 +120,12 @@ private fun App() {
             onBack = { open(Screen.LIST, null) },
         )
 
+        screen == Screen.CRASH -> CrashScreen(
+            report = remember { CrashReports.last(context) }.orEmpty(),
+            onUpdates = { open(Screen.UPDATES, null) },
+            onContinue = { open(Screen.LIST, null) },
+        )
+
         screen == Screen.UPDATES -> UpdateScreen(updater, onBack = { open(Screen.LIST, null) })
 
         screen == Screen.FIND -> FindScreen(
@@ -136,6 +142,7 @@ private fun App() {
             updater = updater,
             onUpdates = { open(Screen.UPDATES, null) },
             onSaved = { open(Screen.SAVED, null) },
+            onCrash = { open(Screen.CRASH, null) },
             cameras = cameras,
             onAdd = {
                 foundHost = ""

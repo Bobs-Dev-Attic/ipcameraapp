@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -240,6 +241,10 @@ private fun ConnectionTab(
                     val result = autoDetect(target)
                     onDetected(result.camera)
                     outcome = result.message
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    outcome = "The camera could not be checked: ${e.message ?: e.javaClass.simpleName}"
                 } finally {
                     detecting = false
                 }
