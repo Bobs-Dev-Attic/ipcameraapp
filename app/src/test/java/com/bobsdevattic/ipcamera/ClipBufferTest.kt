@@ -16,6 +16,12 @@ class ClipBufferTest {
             times.add(timeUs / 100_000)
         }
 
+        val sound = mutableListOf<Long>()
+
+        override fun writeSound(frame: Frame, timeUs: Long) {
+            sound.add(timeUs / 100_000)
+        }
+
         override fun finish() {
             finished = true
         }
@@ -55,6 +61,27 @@ class ClipBufferTest {
         assertEquals(260, clips.single().times.size)
         buffer.trigger("recording")
         assertEquals("another can follow at once", 2, clips.size)
+    }
+
+    @Test
+    fun soundStartsWithTheVideoAndNotBefore() {
+        val buffer = buffer(before = 1, length = 1800, wait = 0)
+        fun sound(tenth: Int) = buffer.addSound(Frame(ByteArray(1), tenth * 100_000L, true))
+        // The sound runs half a second ahead of the video.
+        for (tenth in 0 until 55) {
+            sound(tenth + 5)
+            buffer.play(tenth, tenth + 1)
+        }
+        assertTrue(buffer.hasSound)
+        buffer.trigger("recording")
+        for (tenth in 55 until 60) {
+            sound(tenth + 5)
+            buffer.play(tenth, tenth + 1)
+        }
+        // The video starts at the key frame at 4 s.
+        assertEquals((0L..24L).toList(), clips.single().sound)
+        buffer.reset()
+        assertFalse(buffer.hasSound)
     }
 
     @Test

@@ -6,6 +6,7 @@ class Frame(val data: ByteArray, val timeUs: Long, val key: Boolean)
 /** Receives the frames of one clip, timed from the start of the clip. */
 interface ClipWriter {
     fun write(frame: Frame, timeUs: Long)
+    fun writeSound(frame: Frame, timeUs: Long) = Unit
     fun finish()
 }
 
@@ -24,6 +25,9 @@ class ClipBuffer(
     private val waitUs = wait * SECOND
     private val frames = ArrayDeque<Frame>()
     private var bytes = 0L
+
+    /** Sound from the same time as [frames]. */
+    private val sound = ArrayDeque<Frame>()
     private var writer: ClipWriter? = null
     private var baseUs = 0L
     private var endUs = 0L
@@ -34,6 +38,20 @@ class ClipBuffer(
 
     /** Whether there is video that a clip could start with. */
     val ready: Boolean get() = frames.isNotEmpty()
+
+    /** Whether there is sound that a clip could start with. */
+    val hasSound: Boolean get() = sound.isNotEmpty()
+
+    /** Sound may arrive earlier or later than the video of the same time. */
+    fun addSound(frame: Frame) {
+        sound.addLast(frame)
+        if (sound.size > MAX_SOUND) sound.removeFirst()
+        if (writer != null) writeSound(frame)
+    }
+
+    private fun writeSound(frame: Frame) {
+        if (frame.timeUs >= baseUs) writer?.writeSound(frame, frame.timeUs - baseUs)
+    }
 
     fun add(frame: Frame) {
         val previous = lastUs
@@ -47,6 +65,8 @@ class ClipBuffer(
         frames.addLast(frame)
         bytes += frame.data.size
         trim(frame.timeUs - beforeUs)
+        val first = frames.firstOrNull() ?: return
+        while (sound.isNotEmpty() && sound.first().timeUs < first.timeUs) sound.removeFirst()
     }
 
     /** Starts a clip, unless one is running or the last one ended too recently. */
@@ -58,6 +78,7 @@ class ClipBuffer(
         baseUs = frames.first().timeUs
         endUs = now + lengthUs
         frames.forEach { opened.write(it, it.timeUs - baseUs) }
+        sound.forEach(::writeSound)
     }
 
     /** Ends the running clip before its time. */
@@ -67,6 +88,7 @@ class ClipBuffer(
     fun reset() {
         finish()
         frames.clear()
+        sound.clear()
         bytes = 0
         lastUs = null
         resumeUs = Long.MIN_VALUE
@@ -97,6 +119,9 @@ class ClipBuffer(
 
     private companion object {
         const val SECOND = 1_000_000L
+
+        /** Pieces of sound, enough for many seconds. */
+        const val MAX_SOUND = 3_000
 
         /** Several cameras may each hold this much. */
         val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 12).coerceAtMost(48L * 1024 * 1024)
