@@ -13,7 +13,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - Saving photos or video clips on the phone when something is detected, also with the app closed
 - Browsing and playing recordings on the camera's memory card
 - Auto-detection of a camera's port, type and streams
-- Reolink camera type, and a custom RTSP path for other brands
+- Lorex, Dahua and Reolink cameras without choosing a type, and a custom RTSP path for other brands
 - Updates itself from this repository's GitHub releases
 
 ## Camera setup

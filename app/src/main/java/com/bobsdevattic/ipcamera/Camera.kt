@@ -81,9 +81,18 @@ data class Camera(
     /** Recordings can only be found on cameras of a known brand. */
     val hasRecordings: Boolean get() = customPath.isBlank()
 
-    /** The returned URL contains the password: never log or display it. */
-    fun rtspUrl(stream: StreamType, variant: Int = 0): String =
-        url(if (customPath.isBlank()) brand.path(channel, stream, variant) else customPath.trim().removePrefix("/"))
+    /** Every way to spell the stream's path: this brand's first, then the others' in case it is one of those. */
+    val spellings: List<Spelling>
+        get() = (listOf(brand) + (CameraBrand.entries - brand)).flatMap { make ->
+            List(make.variants) { Spelling(make, it) }
+        }
+
+    /** [variant] counts through [spellings]. The returned URL contains the password: never log or display it. */
+    fun rtspUrl(stream: StreamType, variant: Int = 0): String {
+        if (customPath.isNotBlank()) return url(customPath.trim().removePrefix("/"))
+        val spelling = spellings[variant.mod(spellings.size)]
+        return url(spelling.brand.path(channel, stream, spelling.variant))
+    }
 
     /** Plays a Lorex or Dahua camera's own recording. The URL contains the password, as in [rtspUrl]. */
     fun playbackUrl(start: LocalDateTime, end: LocalDateTime): String = url(
@@ -122,9 +131,12 @@ data class Camera(
 fun rtspStatus(message: String): Int? =
     Regex("""\b(?:OPTIONS|DESCRIBE|SETUP|PLAY) (\d{3})\b""").find(message)?.groupValues?.get(1)?.toInt()
 
-enum class CameraBrand(val label: String, val defaultName: String) {
-    LOREX("Lorex / Dahua", "Lorex LNE9252B"),
-    REOLINK("Reolink", "Reolink RLC-812A");
+/** One way a brand spells its stream paths. */
+data class Spelling(val brand: CameraBrand, val variant: Int)
+
+enum class CameraBrand(val label: String) {
+    LOREX("Lorex / Dahua"),
+    REOLINK("Reolink");
 
     /** How many spellings of the path this brand's firmware versions are known by. */
     val variants: Int get() = if (this == REOLINK) REOLINK_PREFIXES.size else 1

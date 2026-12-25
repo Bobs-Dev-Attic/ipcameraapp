@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,15 @@ private fun App() {
         Watch.sync(context, newList)
     }
 
+    // Corrects a camera whose video turned out to be another brand's. The edit page holds its own copy, so wait for it.
+    val learned = Connections.learned.toMap()
+    if (learned.isNotEmpty() && screen != Screen.EDIT) {
+        LaunchedEffect(learned) {
+            update(cameras.map { camera -> learned[camera.id]?.let { camera.copy(brand = it) } ?: camera })
+            Connections.learned.clear()
+        }
+    }
+
     fun saveClips(camera: Camera) = update(cameras.map { if (it.id == camera.id) it.savingDetections() else it })
 
     fun open(target: Screen, camera: Camera?) {
@@ -87,6 +97,8 @@ private fun App() {
             foundHost = foundHost,
             foundName = foundName,
             onSave = { camera ->
+                // What was just saved is newer than what was learned before.
+                Connections.learned.remove(camera.id)
                 update(
                     if (selected == null) cameras + camera
                     else cameras.map { if (it.id == camera.id) camera else it },

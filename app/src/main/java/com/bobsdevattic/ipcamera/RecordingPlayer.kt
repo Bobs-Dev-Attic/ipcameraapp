@@ -4,6 +4,7 @@ import androidx.media3.datasource.DefaultDataSource
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,16 +37,26 @@ import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 
-/** Plays one recording with pause and seek controls, trying each of its addresses in turn. */
+/**
+ * Plays one recording, trying each of its addresses in turn. [controls] replace the usual pause and
+ * seek controls, and a tap on the picture hides them.
+ */
 @OptIn(UnstableApi::class)
 @Composable
-fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose: () -> Unit) {
+fun RecordingPlayer(
+    camera: Camera,
+    recording: Recording,
+    title: String,
+    onClose: () -> Unit,
+    controls: (@Composable (player: Player, modifier: Modifier) -> Unit)? = null,
+) {
     val context = LocalContext.current
     var choice by remember(recording) { mutableIntStateOf(0) }
     var position by remember(recording) { mutableLongStateOf(0L) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showControls by remember { mutableStateOf(true) }
 
     LifecycleStartEffect(recording, choice) {
         error = null
@@ -100,7 +111,7 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
             modifier = Modifier.fillMaxSize(),
             factory = {
                 (LayoutInflater.from(it).inflate(R.layout.player_view, null) as PlayerView).apply {
-                    useController = true
+                    useController = controls == null
                     // Flip the picture but not the controls.
                     videoSurfaceView?.scaleX = if (camera.flipHorizontal) -1f else 1f
                     videoSurfaceView?.scaleY = if (camera.flipVertical) -1f else 1f
@@ -108,10 +119,20 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
             },
             update = { it.player = player },
         )
+        if (controls != null) {
+            // On a layer of its own, because the player view takes the touches below it.
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = if (showControls) "Hide controls" else "Show controls",
+                ) { showControls = !showControls },
+            )
+        }
         val problem = error
         if (problem != null) {
             Text(problem, Modifier.padding(24.dp), color = Color.White, textAlign = TextAlign.Center)
-        } else if (buffering) {
+        } else if (buffering && controls == null) {
             CircularProgressIndicator()
         }
         Row(
@@ -120,6 +141,10 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
         ) {
             IconAction(R.drawable.ic_arrow_back, "Back to recordings", tint = Color.White, onClick = onClose)
             Text(title, color = Color.White)
+        }
+        val active = player
+        if (controls != null && active != null && problem == null && showControls) {
+            controls(active, Modifier.align(Alignment.BottomCenter))
         }
     }
 }

@@ -78,7 +78,7 @@ fun CameraEditScreen(
     val webPortNumber = webPort.toIntOrNull()?.takeIf { it in 1..65535 }
     val channelNumber = channel.toIntOrNull()?.takeIf { it >= 1 }
     val hostValid = draft.host.isNotBlank() && draft.host.trim().none { it.isWhitespace() || it in "/@?#" }
-    val fallbackName = foundName.takeIf { camera == null } ?: draft.brand.defaultName
+    val fallbackName = foundName.takeIf { camera == null } ?: "Camera ${draft.host.trim()}".trim()
     val valid = hostValid && portNumber != null &&
         webPortNumber != null && channelNumber != null
     // A camera that is not saved yet has nothing to measure.
@@ -197,16 +197,11 @@ private fun ConnectionTab(
     val scope = rememberCoroutineScope()
     var detecting by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
-    Choice("Camera type", CameraBrand.entries.map { it.label to it }, draft.brand) { brand ->
-        onDraft(draft.copy(brand = brand))
-    }
-    if (draft.brand == CameraBrand.REOLINK) {
-        Text(
-            "Turn RTSP on first, in the camera's network settings (advanced, port settings). " +
-                "If login fails with the right password, try one without special characters.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
+    Text(
+        "On a Reolink camera, first turn RTSP on in its network settings (advanced, port settings). " +
+            "If login fails with the right password, try one without special characters.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Field(
         "Name",
         draft.name,
@@ -253,7 +248,7 @@ private fun ConnectionTab(
     ) {
         IconLabel(
             R.drawable.ic_auto_fix_high,
-            if (detecting) "Checking the camera…" else "Auto-detect type and streams",
+            if (detecting) "Checking the camera…" else "Auto-detect settings",
         )
     }
     outcome?.let { Text(it) }
@@ -357,7 +352,7 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
         Toggle("Save in HD (uses more battery)", record.hd) { change(record.copy(hd = it)) }
     }
     Choice(
-        "Storage for this camera (the oldest are deleted first)",
+        "Storage for this camera (when full, new files replace the oldest)",
         listOf("500 MB" to 500, "1 GB" to 1024, "2 GB" to 2048, "5 GB" to 5120),
         record.limitMb,
     ) { change(record.copy(limitMb = it)) }
