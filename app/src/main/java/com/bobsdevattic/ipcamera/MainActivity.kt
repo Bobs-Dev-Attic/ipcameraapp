@@ -1,5 +1,6 @@
 package com.bobsdevattic.ipcamera
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -17,10 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    /** The alert that was tapped, until it is shown. */
+    private var alert by mutableStateOf<AlertTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) alert = AlertTarget.from(intent)
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -29,7 +36,7 @@ class MainActivity : ComponentActivity() {
                     var updating by remember { mutableStateOf(false) }
                     val crash = report
                     if (crash == null) {
-                        App()
+                        App(alert) { alert = null }
                     } else if (updating) {
                         val updater = remember { Updater(applicationContext) }
                         BackHandler { updating = false }
@@ -44,12 +51,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        AlertTarget.from(intent)?.let { alert = it }
+    }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED, CRASH }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED, CRASH, ALERT }
 
 @Composable
-private fun App() {
+private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
     val context = LocalContext.current
     val store = remember { CameraStore(context.applicationContext) }
     val updater = remember { Updater(context.applicationContext) }
@@ -99,6 +111,9 @@ private fun App() {
     fun listen(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.copy(sounds = it.sounds.copy(on = on)) else it })
 
+    fun alert(camera: Camera, on: Boolean) =
+        update(cameras.map { if (it.id == camera.id) it.withAlerts(on) else it })
+
     fun background(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.withBackground(on) else it })
 
@@ -106,6 +121,25 @@ private fun App() {
     LifecycleStartEffect(Unit) {
         Watch.sync(context, cameras)
         onStopOrDispose { }
+    }
+
+    /** What an alert was about. */
+    var alertFile by remember { mutableStateOf<SavedFile?>(null) }
+    if (alert != null) {
+        LaunchedEffect(alert) {
+            val camera = cameras.find { it.id == alert.cameraId }
+            // While the clip is still being recorded there is none, and the live view shows the most.
+            val file = alert.time?.let { time ->
+                withContext(Dispatchers.IO) {
+                    SavedFiles(context.applicationContext).list()
+                        .showing(alert.cameraId, time, camera?.record?.length ?: 0)
+                }
+            }
+            open(Screen.LIST, null)
+            alertFile = file
+            if (file != null) open(Screen.ALERT, camera) else if (camera != null) open(Screen.LIVE, camera)
+            onAlertShown()
+        }
     }
 
     BackHandler(enabled = screen != Screen.LIST) { back() }
@@ -138,6 +172,7 @@ private fun App() {
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
             onListen = ::listen,
+            onAlert = ::alert,
             onBackground = ::background,
         )
 
@@ -147,6 +182,10 @@ private fun App() {
             onSaveClips = ::saveClips,
             onBack = ::back,
         )
+
+        screen == Screen.ALERT && alertFile != null -> alertFile?.let {
+            SavedViewer(it, selected) { open(Screen.LIST, null) }
+        }
 
         screen == Screen.SAVED -> SavedScreen(
             cameras = cameras,
@@ -190,6 +229,7 @@ private fun App() {
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
             onListen = ::listen,
+            onAlert = ::alert,
             onBackground = ::background,
             onReorder = ::update,
         )

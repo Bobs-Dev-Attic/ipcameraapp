@@ -32,18 +32,31 @@ fun rememberCameraActions(
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
     onListen: (Camera, Boolean) -> Unit,
+    onAlert: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
 ): (camera: Camera, showsVideo: Boolean) -> List<MenuAction> {
     val context = LocalContext.current
-    // Without this permission it still runs, but its notification is hidden.
-    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Without this permission background detection still runs, but its notification and the alerts are hidden.
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun askToNotify() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val alert = { camera: Camera, on: Boolean ->
+        onAlert(camera, on)
+        if (on) askToNotify()
+        val said = when {
+            !on -> "Alerts are off"
+            camera.withAlerts(true).watched -> "Sends an alert with a photo when something is detected"
+            else -> "Sends alerts while the camera is on screen. For more, turn on closed-app detection"
+        }
+        Toast.makeText(context, "${camera.name}: $said", Toast.LENGTH_LONG).show()
+    }
     val background = { camera: Camera, on: Boolean ->
         onBackground(camera, on)
-        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        val saves = camera.withBackground(true).record.mode.label.lowercase()
-        val said = if (on) "Detects and saves a $saves with the app closed" else "Detection with the app closed is off"
+        if (on) askToNotify()
+        val mode = camera.withBackground(true).record.mode
+        val does = if (mode == RecordMode.OFF) "sends alerts" else "saves a ${mode.label.lowercase()}"
+        val said = if (on) "Detects and $does with the app closed" else "Detection with the app closed is off"
         Toast.makeText(context, "${camera.name}: $said", Toast.LENGTH_LONG).show()
     }
     return { camera, showsVideo ->
@@ -58,6 +71,11 @@ fun rememberCameraActions(
                 if (camera.sounds.on) "Turn sound detection off" else "Turn sound detection on",
                 if (camera.sounds.on) DetectColor else null,
             ) { onListen(camera, !camera.sounds.on) }.takeIf { showsVideo },
+            MenuAction(
+                R.drawable.ic_notifications,
+                if (camera.alerts.on) "Turn alerts off" else "Turn alerts on",
+                if (camera.alerts.on) DetectColor else null,
+            ) { alert(camera, !camera.alerts.on) },
             MenuAction(
                 R.drawable.ic_smartphone,
                 if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",

@@ -52,8 +52,7 @@ data class BatterySettings(
     /** Whether the schedule lets it run at [time]. */
     fun isTime(time: LocalTime): Boolean = when {
         !scheduled || from == to -> true
-        from < to -> time >= from && time < to
-        else -> time >= from || time < to
+        else -> isBetween(time, from, to)
     }
 
     /** How long after [now] the schedule next starts. */
@@ -99,10 +98,35 @@ data class BatterySettings(
     }
 }
 
+/** [to] may be past midnight. */
+fun isBetween(time: LocalTime, from: LocalTime, to: LocalTime): Boolean =
+    if (from < to) time >= from && time < to else time >= from || time < to
+
 private val CLOCK = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-/** The two ends of the schedule. */
-private enum class Edge { FROM, TO }
+/** Buttons to set the two ends of a time span. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimeSpan(from: LocalTime, to: LocalTime, onChange: (from: LocalTime, to: LocalTime) -> Unit) {
+    var choosingFrom by remember { mutableStateOf(false) }
+    var choosingTo by remember { mutableStateOf(false) }
+    if (choosingFrom) {
+        PickTime(from, onDismiss = { choosingFrom = false }) {
+            onChange(it, to)
+            choosingFrom = false
+        }
+    }
+    if (choosingTo) {
+        PickTime(to, onDismiss = { choosingTo = false }) {
+            onChange(from, it)
+            choosingTo = false
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { choosingFrom = true }) { IconLabel(R.drawable.ic_schedule, "From ${from.format(CLOCK)}") }
+        TextButton(onClick = { choosingTo = true }) { IconLabel(R.drawable.ic_schedule, "To ${to.format(CLOCK)}") }
+    }
+}
 
 /** A clock in a dialog. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,23 +145,46 @@ private fun PickTime(time: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime)
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Sets when no camera sends alerts. */
+@Composable
+fun QuietHoursDialog(cameras: List<Camera>, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var hours by remember { mutableStateOf(QuietHours.load(context)) }
+    fun change(new: QuietHours) {
+        hours = new
+        new.save(context)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Quiet hours") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val alerting = cameras.filter { it.alerts.on }
+                Text(
+                    if (alerting.isEmpty()) "No camera sends alerts. Turn them on in a camera's menu."
+                    else "Alerts are on for: ${alerting.joinToString { it.name }}",
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Toggle("No alerts at set times", hours.on) { change(hours.copy(on = it)) }
+                if (hours.on) TimeSpan(hours.from, hours.to) { from, to -> change(hours.copy(from = from, to = to)) }
+                Text(
+                    "Every day, for all cameras. Clips and photos are still saved.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { IconLabel(R.drawable.ic_check, "Done") } },
+    )
+}
+
 @Composable
 fun BatterySaverDialog(cameras: List<Camera>, onClose: () -> Unit) {
     val context = LocalContext.current
     var settings by remember { mutableStateOf(BatterySettings.load(context)) }
-    var choosing by remember { mutableStateOf<Edge?>(null) }
     fun change(new: BatterySettings) {
         settings = new
         new.save(context)
         Watch.sync(context, cameras)
-    }
-    choosing?.let { edge ->
-        PickTime(if (edge == Edge.FROM) settings.from else settings.to, onDismiss = { choosing = null }) {
-            change(if (edge == Edge.FROM) settings.copy(from = it) else settings.copy(to = it))
-            choosing = null
-        }
-        return
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -164,14 +211,7 @@ fun BatterySaverDialog(cameras: List<Camera>, onClose: () -> Unit) {
                 )
                 Toggle("Only at set times", settings.scheduled) { change(settings.copy(scheduled = it)) }
                 if (settings.scheduled) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { choosing = Edge.FROM }) {
-                            IconLabel(R.drawable.ic_schedule, "From ${settings.from.format(CLOCK)}")
-                        }
-                        TextButton(onClick = { choosing = Edge.TO }) {
-                            IconLabel(R.drawable.ic_schedule, "To ${settings.to.format(CLOCK)}")
-                        }
-                    }
+                    TimeSpan(settings.from, settings.to) { from, to -> change(settings.copy(from = from, to = to)) }
                 }
                 Text(
                     "Runs between these times every day, and pauses for the rest.",

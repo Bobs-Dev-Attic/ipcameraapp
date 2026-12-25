@@ -358,13 +358,14 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
     fun change(new: RecordSettings) = onDraft(draft.copy(record = new))
 
     Text("When something is detected", style = MaterialTheme.typography.titleMedium)
+    AlertFields(draft, onDraft)
     Choice("Save on this phone", RecordMode.entries.map { it.label to it }, record.mode) {
         // Nothing can be saved without detection.
         val detect = draft.detect || (it != RecordMode.OFF && !draft.sounds.active)
         onDraft(draft.copy(record = record.copy(mode = it), detect = detect))
     }
-    if (record.mode == RecordMode.OFF) return
-    Text("Objects to save for (all off means anything detected). Every sound chosen above is saved")
+    if (record.mode == RecordMode.OFF && !draft.alerts.on) return
+    Text("Objects that count (all off means anything detected). Every sound chosen above counts")
     ObjectGroup.entries.forEach { group ->
         Toggle(group.label, group in record.groups) { on ->
             change(record.copy(groups = if (on) record.groups + group else record.groups - group))
@@ -373,11 +374,74 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
     Toggle("Ignore what stays still, like parked cars", record.ignoreStill) { change(record.copy(ignoreStill = it)) }
     if (record.ignoreStill) {
         Text(
-            "Saves when a car arrives or leaves, but not while it is parked. The same goes for other objects. " +
+            "A car counts when it arrives or leaves, but not while it is parked. The same goes for other objects. " +
                 "People count as still after a minute in one place.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
+    if (record.mode != RecordMode.OFF) SavingFields(draft, ::change)
+    BackgroundFields(record.background) { change(record.copy(background = it)) }
+    Text(
+        (
+            if (record.background) {
+                "A notification shows while this runs, and its Stop button lasts until you next open the app. " +
+                    "The phone must be on the camera's network. This uses noticeably more battery, so keep the " +
+                    "phone charging when you can. "
+            } else {
+                "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
+                    "In full screen, the stream being shown is saved. "
+            }
+            ) + "Find the clips under Saved clips in the menu.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/** Whether to send alerts, and how often. */
+@Composable
+private fun AlertFields(draft: Camera, onDraft: (Camera) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(true) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = Alerts.areAllowed(context)
+    }
+    LifecycleResumeEffect(Unit) {
+        allowed = Alerts.areAllowed(context)
+        onPauseOrDispose { }
+    }
+    Toggle("Send an alert with a photo", draft.alerts.on) {
+        onDraft(draft.withAlerts(it))
+        if (it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    if (!draft.alerts.on) return
+    if (!allowed) {
+        Text("Android does not let this app show notifications.")
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            },
+        ) { IconLabel(R.drawable.ic_notifications, "Allow notifications") }
+    }
+    Choice(
+        "Wait before the next alert",
+        listOf("30 s" to 30, "1 min" to 60, "5 min" to 300, "15 min" to 900),
+        draft.alerts.wait,
+    ) { onDraft(draft.copy(alerts = draft.alerts.copy(wait = it))) }
+    Text(
+        "Set quiet hours in the menu of the Cameras page.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/** How clips and photos are saved. */
+@Composable
+private fun SavingFields(draft: Camera, change: (RecordSettings) -> Unit) {
+    val record = draft.record
     if (record.mode == RecordMode.CLIP) {
         Choice("Seconds before the detection", listOf(0, 5, 10).map { "$it" to it }, record.before) {
             change(record.copy(before = it))
@@ -401,20 +465,6 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
         listOf("500 MB" to 500, "1 GB" to 1024, "2 GB" to 2048, "5 GB" to 5120),
         record.limitMb,
     ) { change(record.copy(limitMb = it)) }
-    BackgroundFields(record.background) { change(record.copy(background = it)) }
-    Text(
-        (
-            if (record.background) {
-                "A notification shows while this runs, and its Stop button lasts until you next open the app. " +
-                    "The phone must be on the camera's network. This uses noticeably more battery, so keep the " +
-                    "phone charging when you can. "
-            } else {
-                "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
-                    "In full screen, the stream being shown is saved. "
-            }
-            ) + "Find the clips under Saved clips in the menu.",
-        style = MaterialTheme.typography.bodySmall,
-    )
 }
 
 /** The switch for recording with the app closed, and the two permissions that go with it. */
@@ -424,7 +474,7 @@ private fun BackgroundFields(on: Boolean, onChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     // Without this permission it still runs, but its notification is hidden.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    Toggle("Keep recording when the app is closed", on) {
+    Toggle("Keep going when the app is closed", on) {
         onChange(it)
         if (it && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)

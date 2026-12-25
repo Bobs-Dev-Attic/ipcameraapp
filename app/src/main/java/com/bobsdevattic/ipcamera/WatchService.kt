@@ -362,6 +362,8 @@ class WatchService : Service() {
             .setContentIntent(open)
             .addAction(R.drawable.ic_stop, "Stop", stop)
             .setOngoing(true)
+            // Keeps it apart from the alerts.
+            .setGroup(CHANNEL)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()

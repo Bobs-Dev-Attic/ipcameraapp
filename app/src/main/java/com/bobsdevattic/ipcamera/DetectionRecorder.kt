@@ -174,10 +174,10 @@ data class RecorderStatus(
     val note: String? = null,
 )
 
-/** Saves a clip or photo on this phone when the wanted objects or sounds are detected. */
+/** Saves a clip or photo on this phone, and sends an alert, when the wanted objects or sounds are detected. */
 @OptIn(UnstableApi::class)
 class DetectionRecorder(
-    context: Context,
+    private val context: Context,
     private val camera: Camera,
     private val tap: StreamTap,
     private val onStatus: (RecorderStatus) -> Unit,
@@ -222,13 +222,26 @@ class DetectionRecorder(
     fun onDetected(objects: List<Detected>, picture: () -> Bitmap?) {
         val counting = if (settings.ignoreStill) stillObjects.active(objects, SystemClock.elapsedRealtime()) else objects
         val names = counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
-        if (names.isNotEmpty()) save(names, picture)
+        if (names.isNotEmpty()) react(names, picture, names.joinToString())
     }
 
     /** Call with the sounds that were recognised. */
-    fun onHeard(sounds: List<Heard>, picture: () -> Bitmap?) = save(sounds.map { it.group.word }, picture)
+    fun onHeard(sounds: List<Heard>, picture: () -> Bitmap?) {
+        val words = sounds.map { it.group.word }
+        if (words.isNotEmpty()) react(words, picture, "heard ${words.joinToString()}")
+    }
 
     @Synchronized
+    private fun react(names: List<String>, picture: () -> Bitmap?, message: String) {
+        var taken: Bitmap? = null
+        val once = { taken ?: picture().also { taken = it } }
+        if (Alerts.isDue(context, camera)) {
+            val photo = once()
+            if (photo != null && Alerts.take(context, camera)) work { Alerts.send(context, camera, message, photo) }
+        }
+        if (settings.mode != RecordMode.OFF) save(names, once)
+    }
+
     private fun save(names: List<String>, picture: () -> Bitmap?) {
         val label = names.take(3).joinToString("+")
         if (settings.mode == RecordMode.CLIP) {
