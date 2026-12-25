@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.21.0 - 2026-12-25
+
+- Recordings made with the Record button have sound, if the camera sends it, also while the app is muted
+
 ## 0.20.0 - 2026-12-25
 
 - The full-screen view has a Record button, a Save screenshot button and the camera's menu. Recordings and screenshots go to the Recordings page and the Gallery

@@ -8,6 +8,7 @@ import android.media.MediaMuxer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -18,6 +19,9 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -26,21 +30,25 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
-/** Hands the camera's compressed video, on its way to the decoder, to recorders. */
+/** Hands the camera's compressed video and sound, on their way to the decoder, to recorders. */
 @OptIn(UnstableApi::class)
 class StreamTap {
     interface Listener {
         fun onFormat(format: Format)
         fun onFrame(frame: Frame)
+        fun onSoundFormat(format: Format) = Unit
+        fun onSound(frame: Frame) = Unit
     }
 
     private var format: Format? = null
+    private var soundFormat: Format? = null
     private val listeners = mutableListOf<Listener>()
 
     @Synchronized
     fun attach(newListener: Listener) {
         listeners.add(newListener)
         format?.let(newListener::onFormat)
+        soundFormat?.let(newListener::onSoundFormat)
     }
 
     @Synchronized
@@ -71,7 +79,24 @@ class StreamTap {
         listeners.forEach { it.onFrame(frame) }
     }
 
-    /** Makes players whose video passes through this tap. */
+    @Synchronized
+    private fun onSoundFormat(newFormat: Format) {
+        soundFormat = newFormat
+        listeners.forEach { it.onSoundFormat(newFormat) }
+    }
+
+    @Synchronized
+    private fun onSoundBuffer(buffer: DecoderInputBuffer) {
+        if (listeners.isEmpty()) return
+        val data = buffer.data?.duplicate() ?: return
+        if (!data.hasRemaining()) return
+        val bytes = ByteArray(data.remaining())
+        data.get(bytes)
+        val frame = Frame(bytes, buffer.timeUs, key = true)
+        listeners.forEach { it.onSound(frame) }
+    }
+
+    /** Makes players whose video and sound pass through this tap. */
     fun renderers(context: Context): DefaultRenderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildVideoRenderers(
             context: Context,
@@ -99,6 +124,37 @@ class StreamTap {
 
                 override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
                     onBuffer(buffer)
+                    super.onQueueInputBuffer(buffer)
+                }
+            })
+        }
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>,
+        ) {
+            out.add(object : MediaCodecAudioRenderer(
+                context,
+                codecAdapterFactory,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                eventHandler,
+                eventListener,
+                audioSink,
+            ) {
+                override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+                    formatHolder.format?.let(::onSoundFormat)
+                    return super.onInputFormatChanged(formatHolder)
+                }
+
+                override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+                    onSoundBuffer(buffer)
                     super.onQueueInputBuffer(buffer)
                 }
             })
@@ -221,16 +277,18 @@ fun SavedFiles.savePhoto(picture: Bitmap, camera: Camera, label: String): SavedF
     }
 }
 
-/** Starts a clip of video in [format]. [onKept] gets the finished file. */
+/** Starts a clip of video in [format], with [sound] if that is possible. [onKept] gets the finished file. */
 @OptIn(UnstableApi::class)
 fun SavedFiles.startClip(
     format: Format,
     camera: Camera,
     label: String,
+    sound: Format? = null,
     onKept: (SavedFile?) -> Unit = {},
 ): ClipWriter {
     checkSpace()
-    return Mp4Clip(start(camera.id, label, "mp4"), muxerFormat(format), camera.record.limitMb, onKept)
+    val pending = start(camera.id, label, "mp4")
+    return Mp4Clip(pending, muxerFormat(format), camera.record.limitMb, sound?.let(::clipSound), onKept)
 }
 
 /** Wraps the frames in an MP4 file without converting them. */
@@ -238,6 +296,7 @@ private class Mp4Clip(
     private val pending: SavedFiles.Pending,
     format: MediaFormat,
     private val limitMb: Int,
+    private val sound: ClipSound?,
     private val onKept: (SavedFile?) -> Unit,
 ) : ClipWriter {
     private val muxer = MediaMuxer(pending.part.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -245,16 +304,38 @@ private class Mp4Clip(
     private val info = MediaCodec.BufferInfo()
     private var lastUs = -1L
     private var failure: Exception? = null
+    private val soundTrack: Int
+    private var lastSoundUs = -1L
+    private var soundFailed = false
+    private val soundSink = ClipSound.Sink { data, timeUs ->
+        lastSoundUs = maxOf(timeUs, lastSoundUs + 1)
+        info.set(data.position(), data.remaining(), lastSoundUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+        muxer.writeSampleData(soundTrack, data, info)
+    }
 
     init {
         try {
             track = muxer.addTrack(format)
+            soundTrack = sound?.let { muxer.addTrack(it.format) } ?: -1
             muxer.start()
         } catch (e: Exception) {
+            sound?.release()
             muxer.release()
             pending.discard()
             throw e
         }
+    }
+
+    override fun writeSound(frame: Frame, timeUs: Long) {
+        if (failure == null && !soundFailed) keepGoing { sound?.add(frame.data, timeUs, soundSink) }
+    }
+
+    /** A problem with the sound must not cost the video. */
+    private fun keepGoing(task: () -> Unit) = try {
+        task()
+    } catch (e: Exception) {
+        Log.w("Mp4Clip", "Sound stopped: ${e.javaClass.simpleName}")
+        soundFailed = true
     }
 
     override fun write(frame: Frame, timeUs: Long) {
@@ -272,12 +353,18 @@ private class Mp4Clip(
     override fun finish() {
         val kept = try {
             failure?.let { throw it }
+            if (sound != null) {
+                if (!soundFailed) keepGoing { sound.finish(soundSink) }
+                // The file is refused if one of its tracks is empty.
+                if (lastSoundUs < 0) soundSink.write(ByteBuffer.wrap(ByteArray(2)), 0)
+            }
             muxer.stop()
             pending.keep(limitMb)
         } catch (e: Exception) {
             pending.discard()
             throw e
         } finally {
+            sound?.release()
             muxer.release()
         }
         onKept(kept)

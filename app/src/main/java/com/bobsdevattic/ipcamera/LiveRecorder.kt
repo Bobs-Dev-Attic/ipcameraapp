@@ -49,10 +49,12 @@ class LiveRecorder(
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private var format: Format? = null
+    private var soundFormat: Format? = null
     private var reported = false
 
     // Without this buffer a recording could only start at the camera's next key frame, seconds later.
-    private val clips = ClipBuffer(before = 0, length = LONGEST_S, wait = 0, ::openClip)
+    // The second before also tells whether the camera sends sound.
+    private val clips = ClipBuffer(before = 1, length = LONGEST_S, wait = 0, ::openClip)
 
     init {
         tap.attach(this)
@@ -62,6 +64,15 @@ class LiveRecorder(
         clips.reset()
         this.format = format
     }
+
+    override fun onSoundFormat(format: Format) = work {
+        val before = soundFormat
+        // A file cannot change to another kind of sound.
+        if (before != null && before != format) clips.stop()
+        soundFormat = format
+    }
+
+    override fun onSound(frame: Frame) = work { clips.addSound(frame) }
 
     override fun onFrame(frame: Frame) = work {
         clips.add(frame)
@@ -121,7 +132,7 @@ class LiveRecorder(
 
     private fun openClip(label: String): ClipWriter? {
         val video = format ?: return null
-        return files.startClip(video, camera, label, ::keep)
+        return files.startClip(video, camera, label, soundFormat.takeIf { clips.hasSound }, ::keep)
     }
 
     private fun keep(item: SavedFile?) {
