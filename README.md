@@ -8,6 +8,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - Live previews in the camera list, in any order and four layouts
 - Pinch to zoom, and automatic discovery of cameras on the local network or a chosen address range
 - On-device object detection with adjustable settings
+- On-device detection of sounds such as talking, dogs and vehicles, with a sensitivity for each
 - Per-camera settings and stream statistics on a tabbed camera page
 - Live RTSP view with main/sub stream switching, mute and automatic reconnect
 - Saving photos or video clips on the phone when something is detected, also with the app closed

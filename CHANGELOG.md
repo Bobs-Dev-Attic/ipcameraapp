@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.24.0 - 2026-12-25
+
+- Sound detection: talking, shouting, crying, dogs, cats, birds, vehicles, horns and alarms, doorbells and knocking, and breaking glass
+- Low, medium or high sensitivity for each kind of sound, and a setting to ignore quiet sounds
+- Sounds save clips or photos like objects do, also with the app closed, and can be filtered on the Recordings page
+
 ## 0.23.0 - 2026-12-25
 
 - Clips saved by object detection have sound, if the camera sends it, also with the app closed

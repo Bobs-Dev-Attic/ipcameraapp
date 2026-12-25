@@ -319,7 +319,36 @@ private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
         "Previews check at most 2 frames per second. Detection runs on this phone. It uses more battery, especially with the accurate model.",
         style = MaterialTheme.typography.bodySmall,
     )
+    SoundFields(draft.sounds) { onDraft(draft.copy(sounds = it)) }
     RecordSettingsFields(draft, onDraft)
+}
+
+/** Which sounds to recognise, and how easily. */
+@Composable
+private fun SoundFields(sounds: SoundSettings, onChange: (SoundSettings) -> Unit) {
+    Text("Sounds", style = MaterialTheme.typography.titleMedium)
+    Toggle("Detect sounds", sounds.on) { onChange(sounds.copy(on = it)) }
+    if (!sounds.on) return
+    SoundGroup.entries.forEach { group ->
+        val sensitivity = sounds.wanted[group]
+        Toggle(group.label, sensitivity != null) { on ->
+            onChange(sounds.copy(wanted = if (on) sounds.wanted + (group to Sensitivity.MEDIUM) else sounds.wanted - group))
+        }
+        if (sensitivity != null) {
+            Choice("${group.label}: sensitivity", Sensitivity.entries.map { it.label to it }, sensitivity) {
+                onChange(sounds.copy(wanted = sounds.wanted + (group to it)))
+            }
+        }
+    }
+    Choice("Ignore sounds that are", Quiet.entries.map { it.label to it }, sounds.ignore) {
+        onChange(sounds.copy(ignore = it))
+    }
+    Text(
+        "The camera must have a microphone, with audio turned on in its own settings. Full screen shows what is " +
+            "heard and how sure that is, which helps to choose. A high sensitivity finds more, and is wrong more " +
+            "often. Sounds are recognised on this phone and sent nowhere.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 /** What to save on this phone when something is detected. */
@@ -331,10 +360,11 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
     Text("When something is detected", style = MaterialTheme.typography.titleMedium)
     Choice("Save on this phone", RecordMode.entries.map { it.label to it }, record.mode) {
         // Nothing can be saved without detection.
-        onDraft(draft.copy(record = record.copy(mode = it), detect = draft.detect || it != RecordMode.OFF))
+        val detect = draft.detect || (it != RecordMode.OFF && !draft.sounds.active)
+        onDraft(draft.copy(record = record.copy(mode = it), detect = detect))
     }
     if (record.mode == RecordMode.OFF) return
-    Text("Save for (all off means anything detected)")
+    Text("Objects to save for (all off means anything detected). Every sound chosen above is saved")
     ObjectGroup.entries.forEach { group ->
         Toggle(group.label, group in record.groups) { on ->
             change(record.copy(groups = if (on) record.groups + group else record.groups - group))

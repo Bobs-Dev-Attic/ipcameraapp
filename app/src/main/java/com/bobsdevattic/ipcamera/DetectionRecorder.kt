@@ -167,9 +167,14 @@ class StreamTap {
 }
 
 /** What the recorder is doing, for showing over the picture. */
-data class RecorderStatus(val recording: Boolean = false, val problem: String? = null)
+data class RecorderStatus(
+    val recording: Boolean = false,
+    val problem: String? = null,
+    /** Something to know that does not keep it from recording. */
+    val note: String? = null,
+)
 
-/** Saves a clip or photo on this phone when the wanted objects are detected. */
+/** Saves a clip or photo on this phone when the wanted objects or sounds are detected. */
 @OptIn(UnstableApi::class)
 class DetectionRecorder(
     context: Context,
@@ -212,10 +217,17 @@ class DetectionRecorder(
 
     override fun onFrame(frame: Frame) = work { clips.add(frame) }
 
-    /** Call with each frame's objects, always from the same thread. [picture] is the full frame, the right way up. */
+    /** Call with each frame's objects. [picture] is the full frame, the right way up. */
     fun onDetected(objects: List<Detected>, picture: () -> Bitmap?) {
         val names = objects.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
-        if (names.isEmpty()) return
+        if (names.isNotEmpty()) save(names, picture)
+    }
+
+    /** Call with the sounds that were recognised. */
+    fun onHeard(sounds: List<Heard>, picture: () -> Bitmap?) = save(sounds.map { it.group.word }, picture)
+
+    @Synchronized
+    private fun save(names: List<String>, picture: () -> Bitmap?) {
         val label = names.take(3).joinToString("+")
         if (settings.mode == RecordMode.CLIP) {
             work {

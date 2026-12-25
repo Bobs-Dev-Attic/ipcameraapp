@@ -336,7 +336,10 @@ class WatchService : Service() {
         val lines = if (paused != null) {
             listOf(paused.replaceFirstChar { it.uppercase() })
         } else {
-            watchers.values.map { "${it.camera.name}: ${Watch.states[it.camera.id]}" }
+            watchers.values.map {
+                val id = it.camera.id
+                "${it.camera.name}: " + listOfNotNull(Watch.states[id], Watch.status[id]?.note).joinToString(", ")
+            }
         }
         val open = PendingIntent.getActivity(
             this,
@@ -353,7 +356,7 @@ class WatchService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_center_focus_strong)
-            .setContentTitle(if (paused == null) "Watching for objects" else "Detection is paused")
+            .setContentTitle(if (paused == null) if (wanted.values.any { it.sounds.active }) "Watching and listening" else "Watching for objects" else "Detection is paused")
             .setContentText(lines.joinToString(" · "))
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
             .setContentIntent(open)

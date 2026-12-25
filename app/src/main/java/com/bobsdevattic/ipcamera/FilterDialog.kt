@@ -76,7 +76,7 @@ private fun FilterDialog(
                 if (saved != null) {
                     // What was chosen stays listed, even once nothing of it is left.
                     val objects = (saved.flatMap { it.objects } + filter.objects).distinct().sorted()
-                    Choices("Objects", objects.map { name -> name.replaceFirstChar { it.uppercase() } to name }, filter.objects) {
+                    Choices("Objects and sounds", objects.map { name -> name.replaceFirstChar { it.uppercase() } to name }, filter.objects) {
                         onChange(filter.copy(objects = filter.objects.toggled(it)))
                     }
                     Choices("Type", SavedKind.entries.map { it.label to it }, filter.kinds) {

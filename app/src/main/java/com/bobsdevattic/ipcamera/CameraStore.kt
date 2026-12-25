@@ -40,6 +40,7 @@ class CameraStore(context: Context) {
                 detectCount = CountPosition.entries.find { it.name == json.optString("detectCount") }
                     ?: CountPosition.TOP_LEFT,
                 detectGroups = groups(json.optString("detectGroups")),
+                sounds = sounds(json.optJSONObject("sounds") ?: JSONObject()),
                 record = record(json.optJSONObject("record") ?: JSONObject()),
             )
         }
@@ -76,6 +77,13 @@ class CameraStore(context: Context) {
                     .put("detectCount", it.detectCount.name)
                     .put("detectGroups", names(it.detectGroups))
                     .put(
+                        "sounds",
+                        JSONObject()
+                            .put("on", it.sounds.on)
+                            .put("wanted", JSONObject(it.sounds.wanted.entries.associate { (group, how) -> group.name to how.name }))
+                            .put("ignore", it.sounds.ignore.name),
+                    )
+                    .put(
                         "record",
                         JSONObject()
                             .put("mode", it.record.mode.name)
@@ -102,6 +110,22 @@ private fun names(groups: Set<ObjectGroup>): String = groups.joinToString(",") {
 
 private fun groups(names: String): Set<ObjectGroup> =
     names.split(',').mapNotNull { name -> ObjectGroup.entries.find { it.name == name } }.toSet()
+
+private fun sounds(json: JSONObject): SoundSettings {
+    val default = SoundSettings()
+    val saved = json.optJSONObject("wanted")
+    return SoundSettings(
+        on = json.optBoolean("on", default.on),
+        wanted = if (saved == null) {
+            default.wanted
+        } else {
+            SoundGroup.entries.mapNotNull { group ->
+                Sensitivity.entries.find { it.name == saved.optString(group.name) }?.let { group to it }
+            }.toMap()
+        },
+        ignore = Quiet.entries.find { it.name == json.optString("ignore") } ?: default.ignore,
+    )
+}
 
 private fun record(json: JSONObject): RecordSettings {
     val default = RecordSettings()
