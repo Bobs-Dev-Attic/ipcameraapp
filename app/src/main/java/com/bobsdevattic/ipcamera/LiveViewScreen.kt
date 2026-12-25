@@ -5,7 +5,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.unit.dp
+import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
@@ -17,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -45,6 +57,9 @@ fun LiveViewScreen(
 
     val capture = remember { LiveCapture() }
     val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onBackground)
+
+    val controls = rememberPtzControls(camera, capture.hasPlayed)
+    var showPad by rememberSaveable { mutableStateOf(false) }
 
     KeepScreenOn()
 
@@ -101,11 +116,20 @@ fun LiveViewScreen(
                     })
                 },
         )
-        if (zoom.scale > 1f) {
-            TextButton(
-                onClick = { zoom = Zoom() },
-                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding(),
-            ) { IconLabel(R.drawable.ic_zoom_out_map, "%.1f×".format(zoom.scale)) }
+        // Beside the picture's middle when the phone is held sideways, below the picture otherwise.
+        val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        Column(
+            Modifier
+                .align(if (sideways && showPad) Alignment.BottomEnd else Alignment.BottomCenter)
+                .safeDrawingPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (zoom.scale > 1f) {
+                TextButton(onClick = { zoom = Zoom() }) {
+                    IconLabel(R.drawable.ic_zoom_out_map, "%.1f×".format(zoom.scale))
+                }
+            }
+            if (controls != null && showPad) PtzPad(controls, camera)
         }
         Row(
             Modifier
@@ -133,10 +157,42 @@ fun LiveViewScreen(
                 if (capture.recording) "Stop recording" else "Record",
                 tint = RecordColor,
             ) { capture.toggleRecording() }
+            if (controls != null) {
+                IconAction(
+                    R.drawable.ic_open_with,
+                    if (showPad) "Hide move controls" else "Move camera",
+                    tint = if (showPad) DetectColor else Color.White,
+                ) { showPad = !showPad }
+            }
             MoreMenu("Menu for ${camera.name}", actions(camera, true), tint = Color.White)
         }
         if (capture.recording) RecordingTime(Modifier.align(Alignment.TopCenter))
     }
+}
+
+/** Looks for motors once the camera has [played], and returns null while there are none. */
+@Composable
+private fun rememberPtzControls(camera: Camera, played: Boolean): PtzControls? {
+    val app = LocalContext.current.applicationContext
+    var controls by remember { mutableStateOf<PtzControls?>(null) }
+    // Started and stopped with the screen, so that the camera never goes on moving without it.
+    LifecycleStartEffect(camera.connection, camera.webPort, camera.ptz, played) {
+        val search = lifecycleScope.launch {
+            if (!camera.ptz || !played) return@launch
+            val brand = Connections.learned[camera.id] ?: camera.brand
+            val ptz = withContext(Dispatchers.IO) { PtzCameras.find(camera, brand) } ?: return@launch
+            val main = Handler(Looper.getMainLooper())
+            controls = PtzControls(ptz) { problem ->
+                main.post { Toast.makeText(app, problem, Toast.LENGTH_LONG).show() }
+            }
+        }
+        onStopOrDispose {
+            search.cancel()
+            controls?.close()
+            controls = null
+        }
+    }
+    return controls
 }
 
 /** Counts from when it appears, below the row of buttons and the detection count. */

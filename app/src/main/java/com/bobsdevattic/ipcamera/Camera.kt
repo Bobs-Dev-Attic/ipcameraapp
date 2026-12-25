@@ -10,7 +10,7 @@ data class Camera(
     val name: String,
     val host: String,
     val port: Int = DEFAULT_PORT,
-    /** Where the camera answers HTTP, which is how recordings are listed. */
+    /** Where the camera answers HTTP, which is how recordings are listed and the camera is moved. */
     val webPort: Int = DEFAULT_WEB_PORT,
     val username: String = "admin",
     val password: String = "",
@@ -30,6 +30,8 @@ data class Camera(
     val flipHorizontal: Boolean = false,
     /** Turns the picture top to bottom, in the app only. */
     val flipVertical: Boolean = false,
+    /** Whether to look for motors, and show controls for them in full screen. */
+    val ptz: Boolean = true,
     /** Whether objects are detected in the preview, and in full screen when it opens. */
     val detect: Boolean = false,
     val detectModel: DetectModel = DetectModel.FAST,

@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.22.0 - 2026-12-25
+
+- Cameras that can pan, tilt or zoom get a Move camera button in full screen, with arrows and zoom buttons to hold
+- Going to positions saved in the camera, and saving new ones
+- A switch for these controls in each camera's settings
+
 ## 0.21.0 - 2026-12-25
 
 - Recordings made with the Record button have sound, if the camera sends it, also while the app is muted

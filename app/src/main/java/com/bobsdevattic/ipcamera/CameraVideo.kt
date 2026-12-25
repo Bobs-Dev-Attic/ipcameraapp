@@ -99,6 +99,7 @@ fun CameraVideo(
                     if (playbackState == Player.STATE_READY) {
                         error = null
                         Connections.worked(camera, variant)
+                        capture?.hasPlayed = true
                     }
                     if (playbackState == Player.STATE_ENDED) error = "The camera ended the stream."
                 }
