@@ -170,10 +170,10 @@ fun CameraVideo(
     var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
     // Background recording also covers the time the app is open, unless it is in trouble.
     val watched = Watch.covers(camera)
-    val recording = (detect || camera.sounds.active) && camera.record.mode != RecordMode.OFF && !watched
+    val recording = (detect || camera.sounds.active) && (camera.record.mode != RecordMode.OFF || camera.alerts.on) && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
-    LifecycleStartEffect(recording, camera.id, camera.record, camera.flipHorizontal, camera.flipVertical) {
+    LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.flipHorizontal, camera.flipVertical) {
         val active = if (recording) DetectionRecorder(context, camera, tap) { recorderStatus = it } else null
         recorder = active
         onStopOrDispose {

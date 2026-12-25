@@ -42,6 +42,7 @@ class CameraStore(context: Context) {
                 detectGroups = groups(json.optString("detectGroups")),
                 sounds = sounds(json.optJSONObject("sounds") ?: JSONObject()),
                 record = record(json.optJSONObject("record") ?: JSONObject()),
+                alerts = alerts(json.optJSONObject("alerts") ?: JSONObject()),
             )
         }
     }
@@ -83,6 +84,7 @@ class CameraStore(context: Context) {
                             .put("wanted", JSONObject(it.sounds.wanted.entries.associate { (group, how) -> group.name to how.name }))
                             .put("ignore", it.sounds.ignore.name),
                     )
+                    .put("alerts", JSONObject().put("on", it.alerts.on).put("wait", it.alerts.wait))
                     .put(
                         "record",
                         JSONObject()
@@ -126,6 +128,11 @@ private fun sounds(json: JSONObject): SoundSettings {
         },
         ignore = Quiet.entries.find { it.name == json.optString("ignore") } ?: default.ignore,
     )
+}
+
+private fun alerts(json: JSONObject): AlertSettings {
+    val default = AlertSettings()
+    return AlertSettings(json.optBoolean("on", default.on), json.optInt("wait", default.wait))
 }
 
 private fun record(json: JSONObject): RecordSettings {

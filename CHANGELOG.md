@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.26.0 - 2026-12-25
+
+- Alerts: a notification with a photo when something is detected or heard, also with the app closed if closed-app detection is on. Turn them on in a camera's menu or detection settings
+- A tap on an alert opens the clip or photo, or the live view while the clip is still being recorded
+- A wait between alerts for each camera, and quiet hours for all cameras
+
 ## 0.25.0 - 2026-12-25
 
 - Parked cars and other things that stay still no longer save clip after clip. A car that arrives or leaves still does

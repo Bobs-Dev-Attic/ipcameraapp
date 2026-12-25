@@ -56,6 +56,7 @@ fun CameraListScreen(
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
     onListen: (Camera, Boolean) -> Unit,
+    onAlert: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
     onReorder: (List<Camera>) -> Unit,
 ) {
@@ -63,12 +64,14 @@ fun CameraListScreen(
     var layout by remember { mutableStateOf(CameraLayout.load(context)) }
     var batterySaver by remember { mutableStateOf(false) }
     if (batterySaver) BatterySaverDialog(cameras) { batterySaver = false }
+    var quietHours by remember { mutableStateOf(false) }
+    if (quietHours) QuietHoursDialog(cameras) { quietHours = false }
     val hasCrash = remember { CrashReports.last(context) != null }
-    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onBackground)
+    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onAlert, onBackground)
 
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }
-    KeepScreenOn(cameras.any { it.preview && it.records && !it.watched })
+    KeepScreenOn(cameras.any { it.preview && it.reacts && !it.watched })
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
@@ -91,6 +94,7 @@ fun CameraListScreen(
                     MenuAction(R.drawable.ic_add, "Add camera", onClick = onAdd),
                     MenuAction(R.drawable.ic_travel_explore, "Find cameras", onClick = onFind),
                     MenuAction(R.drawable.ic_photo_library, "Saved clips", onClick = onSaved),
+                    MenuAction(R.drawable.ic_bedtime, "Quiet hours") { quietHours = true },
                     MenuAction(R.drawable.ic_battery_saver, "Battery saver") { batterySaver = true },
                     MenuAction(R.drawable.ic_system_update, "App updates", onClick = onUpdates),
                     MenuAction(R.drawable.ic_share, "Last crash report", onClick = onCrash).takeIf { hasCrash },

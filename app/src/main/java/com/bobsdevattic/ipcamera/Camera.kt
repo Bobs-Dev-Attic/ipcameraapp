@@ -46,6 +46,7 @@ data class Camera(
     /** Sounds to recognise, apart from the objects in the picture. */
     val sounds: SoundSettings = SoundSettings(),
     val record: RecordSettings = RecordSettings(),
+    val alerts: AlertSettings = AlertSettings(),
 ) {
     /** Only what affects the connection, so that changing anything else does not interrupt the video. */
     val connection: Camera
@@ -66,6 +67,9 @@ data class Camera(
     /** Whether detections save anything. */
     val records: Boolean get() = (detect || sounds.active) && record.mode != RecordMode.OFF
 
+    /** Whether detections do anything besides being shown. */
+    val reacts: Boolean get() = records || ((detect || sounds.active) && alerts.on)
+
     /** Whether detections save clips with sound. */
     val savesSound: Boolean get() = records && record.mode == RecordMode.CLIP && record.sound
 
@@ -78,13 +82,21 @@ data class Camera(
         record = if (record.mode == RecordMode.OFF) record.copy(mode = RecordMode.CLIP) else record,
     )
 
-    /** Turns detection with the app closed on or off. On also turns on detection and saving, which it needs. */
-    fun withBackground(on: Boolean): Camera = (if (on) savingDetections() else this).let {
+    /** Turns alerts on or off. On also turns on detection. */
+    fun withAlerts(on: Boolean): Camera =
+        copy(detect = detect || (on && !sounds.active), alerts = alerts.copy(on = on))
+
+    /** Turns detection with the app closed on or off. On also turns on detection, and saving if there are no alerts. */
+    fun withBackground(on: Boolean): Camera = when {
+        !on -> this
+        alerts.on -> withAlerts(true)
+        else -> savingDetections()
+    }.let {
         it.copy(record = it.record.copy(background = on))
     }
 
     /** Whether [WatchService] does the recording, instead of the screens that show the camera. */
-    val watched: Boolean get() = records && record.background
+    val watched: Boolean get() = reacts && record.background
 
     /** Previews use the light stream, unless what they save should be in HD. */
     val previewStream: StreamType
@@ -194,7 +206,7 @@ enum class RecordMode(val label: String) {
     CLIP("Video clip"),
 }
 
-/** What is saved on this phone when something is detected. Times are in seconds. */
+/** What happens on this phone when something is detected. Times are in seconds. */
 data class RecordSettings(
     val mode: RecordMode = RecordMode.OFF,
     /** Empty means anything that is detected. */
