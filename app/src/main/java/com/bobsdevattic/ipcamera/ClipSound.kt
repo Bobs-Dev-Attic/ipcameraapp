@@ -58,20 +58,27 @@ private class PhoneSound(source: Format, private val decode: (Byte) -> Short) : 
     override val format: MediaFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
         setByteBuffer("csd-0", ByteBuffer.wrap(AacUtil.buildAacLcAudioSpecificConfig(rate, channels)))
     }
-    private val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+    // Android gives up on starting an encoder while the phone is very busy, so a second try can work.
+    private val encoder = try {
+        startEncoder()
+    } catch (e: IllegalStateException) {
+        startEncoder()
+    }
 
-    init {
+    private fun startEncoder(): MediaCodec {
+        val wanted = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE * channels)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         try {
-            val wanted = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE * channels)
-            }
-            encoder.configure(wanted, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            encoder.start()
-        } catch (e: Exception) {
-            encoder.release()
+            codec.configure(wanted, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+        } catch (e: IllegalStateException) {
+            codec.release()
             throw e
         }
+        return codec
     }
 
     override fun add(data: ByteArray, timeUs: Long, sink: ClipSound.Sink) {
