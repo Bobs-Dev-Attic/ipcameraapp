@@ -193,6 +193,9 @@ fun PtzPad(controls: PtzControls, camera: Camera, modifier: Modifier = Modifier)
     if (showPresets) PresetsDialog(controls) { showPresets = false }
 }
 
+/** Shows on black as well as on a bright picture. */
+private val ButtonColor = Color(0xB3404040)
+
 /** [move] is what it looks like in the picture, and [sent] what the camera is told. */
 @Composable
 private fun HoldButton(controls: PtzControls, move: PtzMove, sent: PtzMove, @DrawableRes icon: Int) {
@@ -201,7 +204,7 @@ private fun HoldButton(controls: PtzControls, move: PtzMove, sent: PtzMove, @Dra
         Modifier
             .size(56.dp)
             .clip(CircleShape)
-            .background(if (held) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.5f))
+            .background(if (held) MaterialTheme.colorScheme.primary else ButtonColor)
             .pointerInput(controls, sent) {
                 awaitEachGesture {
                     awaitFirstDown()
