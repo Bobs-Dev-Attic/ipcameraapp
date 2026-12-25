@@ -68,6 +68,11 @@ data class Camera(
         record = if (record.mode == RecordMode.OFF) record.copy(mode = RecordMode.CLIP) else record,
     )
 
+    /** Turns detection with the app closed on or off. On also turns on detection and saving, which it needs. */
+    fun withBackground(on: Boolean): Camera = (if (on) savingDetections() else this).let {
+        it.copy(record = it.record.copy(background = on))
+    }
+
     /** Whether [WatchService] does the recording, instead of the screens that show the camera. */
     val watched: Boolean get() = records && record.background
 

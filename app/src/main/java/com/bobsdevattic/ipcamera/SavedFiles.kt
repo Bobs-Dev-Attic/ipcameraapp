@@ -8,6 +8,9 @@ import java.time.format.DateTimeFormatter
 /** A clip or photo saved on this phone when something was detected. */
 data class SavedFile(val file: File, val cameraId: String, val time: LocalDateTime, val label: String) {
     val isClip: Boolean get() = file.extension == "mp4"
+
+    /** What was seen, such as `person` and `traffic light`. */
+    val objects: List<String> get() = label.split(", ").filter { it.isNotBlank() }
 }
 
 /** What detections saved, in the app's own storage with one folder for each camera. */

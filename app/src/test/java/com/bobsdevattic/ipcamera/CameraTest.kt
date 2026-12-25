@@ -70,6 +70,16 @@ class CameraTest {
     }
 
     @Test
+    fun detectingWithTheAppClosedNeedsDetectionAndSaving() {
+        val on = Camera(name = "a", host = "h").withBackground(true)
+        assertTrue(on.watched)
+        assertEquals(RecordMode.CLIP, on.record.mode)
+        val off = on.withBackground(false)
+        assertEquals(false, off.watched)
+        assertTrue("turning it off leaves detection on", off.records)
+    }
+
+    @Test
     fun savingDetectionsTurnsOnBothButKeepsPhotos() {
         val off = Camera(name = "a", host = "h")
         assertEquals(RecordMode.CLIP, off.savingDetections().record.mode)
