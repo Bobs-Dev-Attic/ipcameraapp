@@ -43,9 +43,15 @@ object Watch {
             return
         }
         try {
-            ContextCompat.startForegroundService(context, intent)
+            // Allowed while the app is open. The other way crashes the app if the phone is too busy
+            // for the service to show its notification within a few seconds.
+            context.startService(intent)
         } catch (_: IllegalStateException) {
-            // Android refused a start from the background. Opening the app starts it.
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: IllegalStateException) {
+                // Android refused a start from the background. Opening the app starts it.
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ fixes the last one.
 ## 0.14.1 - 2026-12-25
 
 - After a crash, the app opens on a report of what happened that can be shared, before starting any camera
+- Fixes a crash when background recording is on and the phone is busy as the app opens or a camera is changed
 - Fixes a crash when a camera sends a control message the app does not know. It now reconnects
 - Fixes crashes when memory runs out while recording, when a memory card lists a recording twice, and when a phone's video decoder hands out pictures that background recording cannot read
 - Background recording no longer restarts the app over and over if it keeps crashing
