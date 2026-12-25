@@ -258,7 +258,7 @@ private fun savingState(camera: Camera): String {
     val what = if (camera.record.mode == RecordMode.PHOTO) "photos" else "video clips"
     return when {
         camera.record.mode == RecordMode.OFF -> "Not saving: \"Save on this phone\" is set to Nothing"
-        !camera.detect -> "Not saving: detection is off"
+        !camera.records -> "Not saving: detection is off"
         !camera.record.background -> "Saves $what while the camera is on screen"
         Watch.covers(camera) -> "Saves $what, also with the app closed (${Watch.states[camera.id]})"
         Watch.paused != null -> "Saves $what, also with the app closed (${Watch.paused})"

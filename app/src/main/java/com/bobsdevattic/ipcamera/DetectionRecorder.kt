@@ -185,6 +185,7 @@ class DetectionRecorder(
     private val settings = camera.record
     private val files = SavedFiles(context.applicationContext)
     private val wanted = settings.groups.flatMap { it.names }.toSet()
+    private val stillObjects = StillObjects()
     private val main = Handler(Looper.getMainLooper())
 
     /** Files are written here, so that a slow disk never holds up the video. */
@@ -217,9 +218,10 @@ class DetectionRecorder(
 
     override fun onFrame(frame: Frame) = work { clips.add(frame) }
 
-    /** Call with each frame's objects. [picture] is the full frame, the right way up. */
+    /** Call with each frame's objects, also if there are none. [picture] is the full frame, the right way up. */
     fun onDetected(objects: List<Detected>, picture: () -> Bitmap?) {
-        val names = objects.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
+        val counting = if (settings.ignoreStill) stillObjects.active(objects, SystemClock.elapsedRealtime()) else objects
+        val names = counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
         if (names.isNotEmpty()) save(names, picture)
     }
 

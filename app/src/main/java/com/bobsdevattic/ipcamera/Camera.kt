@@ -199,6 +199,8 @@ data class RecordSettings(
     val mode: RecordMode = RecordMode.OFF,
     /** Empty means anything that is detected. */
     val groups: Set<ObjectGroup> = emptySet(),
+    /** Leave out objects that stay where they are, such as parked cars. */
+    val ignoreStill: Boolean = true,
     val hd: Boolean = false,
     /** Whether clips have the camera's sound. */
     val sound: Boolean = true,
