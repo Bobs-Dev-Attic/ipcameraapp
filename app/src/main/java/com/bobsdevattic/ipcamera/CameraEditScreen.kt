@@ -370,6 +370,14 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
             change(record.copy(groups = if (on) record.groups + group else record.groups - group))
         }
     }
+    Toggle("Ignore what stays still, like parked cars", record.ignoreStill) { change(record.copy(ignoreStill = it)) }
+    if (record.ignoreStill) {
+        Text(
+            "Saves when a car arrives or leaves, but not while it is parked. The same goes for other objects. " +
+                "People count as still after a minute in one place.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     if (record.mode == RecordMode.CLIP) {
         Choice("Seconds before the detection", listOf(0, 5, 10).map { "$it" to it }, record.before) {
             change(record.copy(before = it))

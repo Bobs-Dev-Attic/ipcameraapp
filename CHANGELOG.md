@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.25.0 - 2026-12-25
+
+- Parked cars and other things that stay still no longer save clip after clip. A car that arrives or leaves still does
+- A switch for this in each camera's detection settings, on by default
+- Fixed: the Recordings page said that detection was off when only sound detection was on
+
 ## 0.24.0 - 2026-12-25
 
 - Sound detection: talking, shouting, crying, dogs, cats, birds, vehicles, horns and alarms, doorbells and knocking, and breaking glass
