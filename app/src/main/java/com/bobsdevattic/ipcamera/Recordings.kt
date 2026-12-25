@@ -1,11 +1,8 @@
 package com.bobsdevattic.ipcamera
 
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -16,8 +13,6 @@ import java.time.format.DateTimeFormatter
  * [urls] are ways to play it, best first. They can hold the login: never log or display them.
  */
 data class Recording(val start: LocalDateTime, val end: LocalDateTime, val urls: List<String>)
-
-class LoginRejected : IOException("The camera rejected the username or password. Correct them before trying again.")
 
 /** The camera has no usable way to ask what is on its card. */
 class NoListing(message: String) : IOException(message)
@@ -32,34 +27,6 @@ fun recordingSource(camera: Camera): RecordingSource = when (camera.brand) {
     CameraBrand.REOLINK -> ReolinkRecordings(camera)
 }
 
-private class HttpReply(val status: Int, val body: String)
-
-private fun Camera.webAddress() = "http://$urlHost:$webPort"
-
-private fun request(url: String, authorization: String? = null, body: String? = null): Pair<HttpReply, String?> {
-    val connection = URL(url).openConnection() as HttpURLConnection
-    try {
-        connection.connectTimeout = 5_000
-        connection.readTimeout = 20_000
-        connection.instanceFollowRedirects = false
-        if (authorization != null) connection.setRequestProperty("Authorization", authorization)
-        if (body != null) {
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toByteArray()) }
-        }
-        val status = connection.responseCode
-        val stream = if (status < 400) connection.inputStream else connection.errorStream
-        val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-        val challenges = connection.headerFields.entries
-            .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) }
-            .flatMap { it.value }
-        return HttpReply(status, text) to strongest(challenges)
-    } finally {
-        connection.disconnect()
-    }
-}
-
 /** Lorex and Dahua: searched with their CGI interface, played over RTSP by time. */
 class DahuaRecordings(private val camera: Camera) : RecordingSource {
     override fun list(day: LocalDate): List<Recording> {
@@ -70,7 +37,7 @@ class DahuaRecordings(private val camera: Camera) : RecordingSource {
         } catch (_: IOException) {
             null
         }
-        val finder = created?.takeIf { it.status == 200 }?.let { value(it.body, "result") }
+        val finder = created?.takeIf { it.status == 200 }?.let { dahuaValues(it.body)["result"] }
             ?: throw NoListing("This camera does not list its recordings, so pick an hour to play.")
         try {
             // Firmware versions disagree on whether the first channel is 1 or 0.
@@ -101,15 +68,7 @@ class DahuaRecordings(private val camera: Camera) : RecordingSource {
         }
     }
 
-    private fun get(query: String): HttpReply {
-        val path = "/cgi-bin/mediaFileFind.cgi?$query"
-        val (first, challenge) = request(camera.webAddress() + path)
-        if (first.status != 401 || challenge == null) return first
-        val login = loginHeader(challenge, "GET", path, camera.username, camera.password)
-        val reply = request(camera.webAddress() + path, login).first
-        if (reply.status == 401) throw LoginRejected()
-        return reply
-    }
+    private fun get(query: String) = camera.dahuaGet("/cgi-bin/mediaFileFind.cgi?$query")
 
     override fun close() = Unit
 
@@ -119,15 +78,11 @@ class DahuaRecordings(private val camera: Camera) : RecordingSource {
     }
 }
 
-private fun value(body: String, name: String): String? =
-    body.lineSequence().map { it.trim() }.find { it.startsWith("$name=") }?.substringAfter('=')
-
 private val DAHUA_TIME = DateTimeFormatter.ofPattern("u-M-d H:m:s")
 
 /** Reads the start and end of each `items[n]` in a findNextFile answer. */
 fun parseDahuaFiles(body: String): List<Pair<LocalDateTime, LocalDateTime>> {
-    val fields = body.lineSequence().map { it.trim() }.filter { '=' in it }
-        .associate { it.substringBefore('=') to it.substringAfter('=') }
+    val fields = dahuaValues(body)
     fun time(key: String) = fields[key]?.let { runCatching { LocalDateTime.parse(it, DAHUA_TIME) }.getOrNull() }
     return generateSequence(0) { it + 1 }
         .takeWhile { "items[$it].StartTime" in fields }
@@ -146,12 +101,10 @@ fun hourSlots(camera: Camera, day: LocalDate, now: LocalDateTime): List<Recordin
         Recording(it, end, listOf(camera.playbackUrl(it, end)))
     }
 
-/** Reolink: searched and played over its HTTP interface, which hands out a temporary token. */
+/** Reolink: searched and played over its HTTP interface. */
 class ReolinkRecordings(private val camera: Camera) : RecordingSource {
-    private var token: String? = null
-    private val api get() = camera.webAddress() + "/cgi-bin/api.cgi"
+    private val api = ReolinkApi(camera)
 
-    @Synchronized
     override fun list(day: LocalDate): List<Recording> {
         // Some cameras only keep the lighter stream.
         for (type in listOf("main", "sub")) {
@@ -162,25 +115,19 @@ class ReolinkRecordings(private val camera: Camera) : RecordingSource {
         return emptyList()
     }
 
-    private fun search(day: LocalDate, type: String, retry: Boolean = true): List<Recording> {
+    private fun search(day: LocalDate, type: String): List<Recording> {
         fun time(hour: Int, minute: Int) = JSONObject()
             .put("year", day.year).put("mon", day.monthValue).put("day", day.dayOfMonth)
             .put("hour", hour).put("min", minute).put("sec", minute)
         val param = JSONObject()
             .put("channel", camera.channel - 1).put("onlyStatus", 0).put("streamType", type)
             .put("StartTime", time(0, 0)).put("EndTime", time(23, 59))
-        val key = token ?: login().also { token = it }
-        val reply = call("Search", key, JSONObject().put("Search", param))
-        if (reply.optInt("code", -1) != 0) {
-            val reason = reply.optJSONObject("error")
-            // The token has run out: get another, once.
-            if (reason?.optInt("rspCode") == -6 && retry) {
-                token = null
-                return search(day, type, retry = false)
-            }
-            throw IOException("The camera could not search its card (${reason?.optString("detail") ?: "no reason given"}).")
+        val value = try {
+            api.send("Search", JSONObject().put("Search", param))
+        } catch (e: ReolinkRefused) {
+            throw IOException("The camera could not search its card (${e.reason}).")
         }
-        val files = reply.optJSONObject("value")?.optJSONObject("SearchResult")?.optJSONArray("File") ?: return emptyList()
+        val files = value.optJSONObject("SearchResult")?.optJSONArray("File") ?: return emptyList()
         return (0 until files.length()).map(files::getJSONObject).mapNotNull { file ->
             val name = file.optString("name")
             val start = file.optJSONObject("StartTime")?.let(::reolinkTime)
@@ -193,45 +140,13 @@ class ReolinkRecordings(private val camera: Camera) : RecordingSource {
                 end,
                 // Models differ in which of the two they support.
                 listOf("Playback", "Download").map {
-                    "$api?cmd=$it&source=$source&output=playback_$stamp.mp4&start=$stamp&token=$key"
+                    "${api.address}?cmd=$it&source=$source&output=playback_$stamp.mp4&start=$stamp&token=${api.key}"
                 },
             )
         }
     }
 
-    private fun login(): String {
-        val user = JSONObject().put("userName", camera.username).put("password", camera.password)
-        val reply = call("Login", null, JSONObject().put("User", user))
-        if (reply.optInt("code", -1) != 0) {
-            val reason = reply.optJSONObject("error")
-            if (reason?.optInt("rspCode") == -7) throw LoginRejected()
-            throw IOException("The camera refused to log in (${reason?.optString("detail") ?: "no reason given"}).")
-        }
-        return reply.getJSONObject("value").getJSONObject("Token").getString("name")
-    }
-
-    private fun call(command: String, key: String?, param: JSONObject): JSONObject {
-        val body = JSONArray().put(JSONObject().put("cmd", command).put("action", 0).put("param", param))
-        val url = "$api?cmd=$command" + if (key == null) "" else "&token=$key"
-        val reply = try {
-            request(url, body = body.toString()).first
-        } catch (_: IOException) {
-            throw NoListing(
-                "The camera did not answer on web port ${camera.webPort}. Turn HTTP on in its network settings " +
-                    "(advanced, port settings), then refresh.",
-            )
-        }
-        return runCatching { JSONArray(reply.body).getJSONObject(0) }.getOrNull()
-            ?: throw IOException("The camera gave an unexpected answer (HTTP ${reply.status}).")
-    }
-
-    /** Logs out, because the camera only allows a few logins at once. */
-    @Synchronized
-    override fun close() {
-        val key = token ?: return
-        token = null
-        runCatching { call("Logout", key, JSONObject()) }
-    }
+    override fun close() = api.close()
 }
 
 private fun reolinkTime(json: JSONObject): LocalDateTime? = runCatching {

@@ -252,7 +252,7 @@ private fun ConnectionTab(
         )
     }
     outcome?.let { Text(it) }
-    Field("Web port (HTTP, for recordings)", webPort, onWebPort, KeyboardType.Number)
+    Field("Web port (HTTP, for recordings and moving)", webPort, onWebPort, KeyboardType.Number)
     Field("Channel (1 unless connecting through an NVR)", channel, onChannel, KeyboardType.Number)
     Field(
         "Custom RTSP path (normally blank)",
@@ -268,6 +268,12 @@ private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
     Toggle("Flip picture left to right", draft.flipHorizontal) { onDraft(draft.copy(flipHorizontal = it)) }
     Toggle("Flip picture upside down", draft.flipVertical) { onDraft(draft.copy(flipVertical = it)) }
     Toggle("Sound on in full screen", draft.soundOn) { onDraft(draft.copy(soundOn = it)) }
+    Toggle("Move and zoom controls (PTZ)", draft.ptz) { onDraft(draft.copy(ptz = it)) }
+    Text(
+        "Shown in full screen if the camera has motors. If they are missing, turn on ONVIF in the camera's own " +
+            "settings. Some cameras need a separate ONVIF user with the same name and password.",
+        style = MaterialTheme.typography.bodySmall,
+    )
     Toggle("Prefer UDP (try if video lags)", draft.preferUdp) { onDraft(draft.copy(preferUdp = it)) }
     if (draft.customPath.isBlank()) {
         Choice(

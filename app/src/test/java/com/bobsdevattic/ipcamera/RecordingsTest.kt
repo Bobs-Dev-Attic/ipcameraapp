@@ -5,52 +5,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.URLDecoder
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 
 class RecordingsTest {
-    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-    private val requests = CopyOnWriteArrayList<String>()
+    private val server = FakeWeb()
+    private val requests get() = server.requests
     private val day = LocalDate.of(2026, 12, 24)
 
     private fun camera(brand: CameraBrand, password: String = "secret1") =
-        Camera(name = "Test", host = "127.0.0.1", webPort = server.localPort, password = password, brand = brand)
+        Camera(name = "Test", host = "127.0.0.1", webPort = server.port, password = password, brand = brand)
 
     @After
     fun stop() = server.close()
 
-    /** Answers each request with the status line, extra headers and body that [answer] gives for it. */
-    private fun serve(answer: (path: String, login: String?, body: String) -> Triple<String, String, String>) {
-        thread(isDaemon = true) {
-            while (true) {
-                val socket = runCatching { server.accept() }.getOrNull() ?: break
-                socket.use {
-                    val input = it.getInputStream().bufferedReader()
-                    val head = generateSequence { input.readLine()?.ifEmpty { null } }.toList()
-                    if (head.isEmpty()) return@use
-                    fun header(name: String) =
-                        head.find { line -> line.startsWith("$name:", ignoreCase = true) }?.substringAfter(':')?.trim()
-                    val body = CharArray(header("Content-Length")?.toInt() ?: 0)
-                    var read = 0
-                    while (read < body.size) read += input.read(body, read, body.size - read)
-                    val path = head[0].split(' ')[1]
-                    requests.add(path)
-                    val (status, extra, text) = answer(path, header("Authorization"), String(body))
-                    it.getOutputStream().write(
-                        "HTTP/1.1 $status\r\n${extra}Content-Length: ${text.length}\r\nConnection: close\r\n\r\n$text"
-                            .toByteArray(),
-                    )
-                }
-            }
-        }
-    }
-
-    private fun dahua(files: String) = serve { path, login, _ ->
+    private fun dahua(files: String) = server.serve { path, login, _ ->
         val expected = RtspClient.digest(
             "MD5",
             RtspClient.digest("MD5", "admin:Login to X:secret1") + ":n1:00000001:" +
@@ -94,13 +64,13 @@ class RecordingsTest {
 
     @Test
     fun aCameraWithoutListingIsReported() {
-        serve { _, _, _ -> Triple("404 Not Found", "", "") }
+        server.serve { _, _, _ -> Triple("404 Not Found", "", "") }
         assertThrows(NoListing::class.java) { DahuaRecordings(camera(CameraBrand.LOREX)).list(day) }
         val slots = hourSlots(camera(CameraBrand.LOREX), day, day.atTime(2, 30))
         assertEquals(listOf(2, 1, 0), slots.map { it.start.hour })
     }
 
-    private fun reolink() = serve { path, _, body ->
+    private fun reolink() = server.serve { path, _, body ->
         fun ok(value: String) = Triple("200 OK", "", """[{"code":0,"value":$value}]""")
         when {
             "cmd=Login" in path && "\"password\":\"secret1\"" in body -> ok("""{"Token":{"name":"tok","leaseTime":3600}}""")

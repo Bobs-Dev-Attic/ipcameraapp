@@ -18,6 +18,9 @@ import java.util.concurrent.RejectedExecutionException
 class LiveCapture {
     var recording by mutableStateOf(false)
 
+    /** Whether video has arrived, which also means that the login is right. */
+    var hasPlayed by mutableStateOf(false)
+
     /** Set by [CameraVideo] while there is video. */
     var recorder: LiveRecorder? = null
     var picture: () -> Bitmap? = { null }

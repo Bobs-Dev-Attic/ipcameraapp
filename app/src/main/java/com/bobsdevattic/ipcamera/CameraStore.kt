@@ -31,6 +31,7 @@ class CameraStore(context: Context) {
                 bufferMs = json.optInt("bufferMs", Camera.DEFAULT_BUFFER_MS),
                 flipHorizontal = json.optBoolean("flipHorizontal", false),
                 flipVertical = json.optBoolean("flipVertical", false),
+                ptz = json.optBoolean("ptz", true),
                 detect = json.optBoolean("detect", false),
                 detectModel = DetectModel.entries.find { it.name == json.optString("detectModel") } ?: DetectModel.FAST,
                 detectThreshold = json.optDouble("detectThreshold", Camera.DEFAULT_THRESHOLD.toDouble()).toFloat(),
@@ -66,6 +67,7 @@ class CameraStore(context: Context) {
                     .put("bufferMs", it.bufferMs)
                     .put("flipHorizontal", it.flipHorizontal)
                     .put("flipVertical", it.flipVertical)
+                    .put("ptz", it.ptz)
                     .put("detect", it.detect)
                     .put("detectModel", it.detectModel.name)
                     .put("detectThreshold", it.detectThreshold.toDouble())
