@@ -347,6 +347,7 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
         Choice("Seconds after the detection", listOf(10, 20, 30, 60).map { "$it" to it }, record.length) {
             change(record.copy(length = it))
         }
+        Toggle("Save sound with the video", record.sound) { change(record.copy(sound = it)) }
     }
     Choice(
         "Wait before saving again",
@@ -373,7 +374,7 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
                 "This works while the camera is on screen, so the Cameras page then keeps the screen on. " +
                     "In full screen, the stream being shown is saved. "
             }
-            ) + "Clips have no sound. Find them under Saved clips in the menu.",
+            ) + "Find the clips under Saved clips in the menu.",
         style = MaterialTheme.typography.bodySmall,
     )
 }

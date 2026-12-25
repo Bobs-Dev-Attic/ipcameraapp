@@ -66,6 +66,11 @@ fun CameraVideo(
     val context = LocalContext.current
     val connection = camera.connection
     val tap = remember { StreamTap() }
+    val sound = when {
+        !preview -> Sound.PLAYED
+        camera.savesSound -> Sound.RECORDED
+        else -> Sound.NONE
+    }
     var attempt by remember { mutableIntStateOf(0) }
     var variant by remember(connection) { mutableIntStateOf(Connections.variant(camera)) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -74,7 +79,7 @@ fun CameraVideo(
     var rejected by remember { mutableStateOf(false) }
 
     // The player only exists while this is visible, so the camera is not streamed in the background.
-    LifecycleStartEffect(connection, stream, attempt) {
+    LifecycleStartEffect(connection, stream, sound, attempt) {
         // Clear the last failure so that the same one happening again schedules another retry.
         error = null
         rejected = false
@@ -84,7 +89,7 @@ fun CameraVideo(
             rejected = true
             error = "Login rejected. Edit the camera."
         } else {
-            val opened = cameraPlayer(context, camera, stream, variant, tap, sound = !preview) {
+            val opened = cameraPlayer(context, camera, stream, variant, tap, sound) {
                 // Not after this player has been replaced.
                 if (live != null) {
                     buffering = false

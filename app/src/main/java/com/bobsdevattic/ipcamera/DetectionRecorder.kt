@@ -96,8 +96,8 @@ class StreamTap {
         listeners.forEach { it.onSound(frame) }
     }
 
-    /** Makes players whose video and sound pass through this tap. */
-    fun renderers(context: Context): DefaultRenderersFactory = object : DefaultRenderersFactory(context) {
+    /** Makes players whose video and sound pass through this tap. If [silent], the sound is not played at all. */
+    fun renderers(context: Context, silent: Boolean): DefaultRenderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildVideoRenderers(
             context: Context,
             extensionRendererMode: Int,
@@ -139,6 +139,10 @@ class StreamTap {
             eventListener: AudioRendererEventListener,
             out: ArrayList<Renderer>,
         ) {
+            if (silent) {
+                out.add(SilentSound(::onSoundFormat, ::onSoundBuffer))
+                return
+            }
             out.add(object : MediaCodecAudioRenderer(
                 context,
                 codecAdapterFactory,
@@ -181,6 +185,7 @@ class DetectionRecorder(
     /** Files are written here, so that a slow disk never holds up the video. */
     private val worker = Executors.newSingleThreadExecutor()
     private var format: Format? = null
+    private var soundFormat: Format? = null
     private var nextPhoto = 0L
     private var reported = RecorderStatus()
     private val clips = ClipBuffer(settings.before, settings.length, settings.wait, ::openClip)
@@ -192,6 +197,17 @@ class DetectionRecorder(
     override fun onFormat(format: Format) = work {
         clips.reset()
         this.format = format
+    }
+
+    override fun onSoundFormat(format: Format) = work {
+        val before = soundFormat
+        // A file cannot change to another kind of sound.
+        if (before != null && before != format) clips.stop()
+        soundFormat = format
+    }
+
+    override fun onSound(frame: Frame) {
+        if (settings.sound) work { clips.addSound(frame) }
     }
 
     override fun onFrame(frame: Frame) = work { clips.add(frame) }
@@ -252,7 +268,7 @@ class DetectionRecorder(
 
     private fun openClip(label: String): ClipWriter? {
         val video = format ?: return null
-        return files.startClip(video, camera, label)
+        return files.startClip(video, camera, label, soundFormat.takeIf { clips.hasSound })
     }
 
     private companion object {

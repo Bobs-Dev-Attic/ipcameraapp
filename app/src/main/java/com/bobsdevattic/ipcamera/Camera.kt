@@ -64,6 +64,9 @@ data class Camera(
     /** Whether detections save anything. */
     val records: Boolean get() = detect && record.mode != RecordMode.OFF
 
+    /** Whether detections save clips with sound. */
+    val savesSound: Boolean get() = records && record.mode == RecordMode.CLIP && record.sound
+
     /** This camera with detection and saving on. Clips, unless photos were chosen before. */
     fun savingDetections(): Camera = copy(
         detect = true,
@@ -192,6 +195,8 @@ data class RecordSettings(
     /** Empty means anything that is detected. */
     val groups: Set<ObjectGroup> = emptySet(),
     val hd: Boolean = false,
+    /** Whether clips have the camera's sound. */
+    val sound: Boolean = true,
     /** Keep going while the app is closed. */
     val background: Boolean = false,
     /** Video kept from before the detection. */

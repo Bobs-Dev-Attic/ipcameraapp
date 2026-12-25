@@ -95,7 +95,7 @@ class CameraWatcher(
         lastFrame = SystemClock.elapsedRealtime()
         val stream = if (camera.record.hd) StreamType.MAIN else StreamType.SUB
         var opened: LivePlayer? = null
-        opened = cameraPlayer(context, camera, stream, variant, tap, sound = false) {
+        opened = cameraPlayer(context, camera, stream, variant, tap, if (camera.savesSound) Sound.RECORDED else Sound.NONE) {
             if (opened != null && opened === player && !retryPending) retry()
         }
         val created = opened.exo
