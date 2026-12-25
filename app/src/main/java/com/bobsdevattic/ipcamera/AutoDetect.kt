@@ -110,8 +110,8 @@ private fun withoutVideoPort(draft: Camera): AutoDetected = when {
     else -> AutoDetected(draft, "No video port answered. Check the address and that RTSP is on in the camera.")
 }
 
-private fun isOpen(host: String, port: Int): Boolean = try {
-    Socket().use { it.connect(InetSocketAddress(host.removeSurrounding("[", "]"), port), 1_500) }
+fun isOpen(host: String, port: Int, timeoutMs: Int = 1_500): Boolean = try {
+    Socket().use { it.connect(InetSocketAddress(host.removeSurrounding("[", "]"), port), timeoutMs) }
     true
 } catch (_: IOException) {
     false

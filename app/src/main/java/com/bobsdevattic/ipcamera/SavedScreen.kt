@@ -261,6 +261,7 @@ private fun savingState(camera: Camera): String {
         !camera.detect -> "Not saving: detection is off"
         !camera.record.background -> "Saves $what while the camera is on screen"
         Watch.covers(camera) -> "Saves $what, also with the app closed (${Watch.states[camera.id]})"
+        Watch.paused != null -> "Saves $what, also with the app closed (${Watch.paused})"
         else -> "Background recording is not working: ${Watch.states[camera.id] ?: "stopped"}"
     }
 }
