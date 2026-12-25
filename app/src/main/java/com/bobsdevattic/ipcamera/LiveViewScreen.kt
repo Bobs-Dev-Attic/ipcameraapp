@@ -139,7 +139,7 @@ fun LiveViewScreen(
     }
 }
 
-/** Counts from when it appears, below the row of buttons. */
+/** Counts from when it appears, below the row of buttons and the detection count. */
 @Composable
 private fun RecordingTime(modifier: Modifier) {
     var seconds by remember { mutableIntStateOf(0) }
@@ -154,7 +154,7 @@ private fun RecordingTime(modifier: Modifier) {
         color = RecordColor,
         modifier = modifier
             .safeDrawingPadding()
-            .padding(top = 56.dp)
+            .padding(top = 88.dp)
             .background(Color.Black.copy(alpha = 0.6f), CircleShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
     )
