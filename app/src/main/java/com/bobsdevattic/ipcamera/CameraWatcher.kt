@@ -15,7 +15,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 
 /**
  * Streams one camera without showing it, detects objects and records them. It reconnects after
@@ -37,7 +36,7 @@ class CameraWatcher(
         recorderStatus = it
         changed()
     }
-    private var player: ExoPlayer? = null
+    private var player: LivePlayer? = null
     private var reader: ImageReader? = null
     private var variant = Connections.variant(camera)
     private var failures = 0
@@ -90,7 +89,11 @@ class CameraWatcher(
         }
         lastFrame = SystemClock.elapsedRealtime()
         val stream = if (camera.record.hd) StreamType.MAIN else StreamType.SUB
-        val created = cameraPlayer(context, camera, stream, variant, tap, sound = false)
+        var opened: LivePlayer? = null
+        opened = cameraPlayer(context, camera, stream, variant, tap, sound = false) {
+            if (opened != null && opened === player && !retryPending) retry()
+        }
+        val created = opened.exo
         created.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 val video = tracks.groups.firstOrNull { it.isSelected && it.type == C.TRACK_TYPE_VIDEO }
@@ -112,7 +115,7 @@ class CameraWatcher(
                 retry()
             }
         })
-        player = created
+        player = opened
         created.prepare()
     }
 
@@ -156,7 +159,15 @@ class CameraWatcher(
             ImageFormat.YUV_420_888,
             4,
         )
-        created.setOnImageAvailableListener({ it.acquireLatestImage()?.use(::look) }, frames)
+        created.setOnImageAvailableListener({ source ->
+            try {
+                source.acquireLatestImage()?.use(::look)
+            } catch (e: RuntimeException) {
+                // Some decoders hand out pictures in a form of their own that cannot be read.
+                lastFrame = SystemClock.elapsedRealtime()
+                fail(e)
+            }
+        }, frames)
         reader = created
         return created
     }
@@ -176,9 +187,16 @@ class CameraWatcher(
             val objects = active.detect(bitmap(picture, size, size), camera.detectThreshold, camera.detectMax, wanted)
             recorder.onDetected(objects) { bitmap(picture, picture.width, picture.height) }
         } catch (e: Exception) {
-            detectionFailed = true
-            main.post { set("detection failed: ${e.message}") }
+            fail(e)
+        } catch (_: OutOfMemoryError) {
+            // Skip this picture. There may be room for the next one.
         }
+    }
+
+    private fun fail(e: Exception) {
+        if (stopped || detectionFailed) return
+        detectionFailed = true
+        main.post { set("detection failed: ${e.message ?: e.javaClass.simpleName}") }
     }
 
     private fun bitmap(picture: YuvImage, width: Int, height: Int): Bitmap {

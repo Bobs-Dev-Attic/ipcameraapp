@@ -83,6 +83,11 @@ class WatchService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Only the app itself starts this with an intent. Otherwise Android is bringing it back.
+        if (intent == null && CrashReports.looping(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         val wanted = CameraStore(applicationContext).load().filter { it.watched }.associateBy { it.id }
         if (wanted.isEmpty()) {
             stopSelf()

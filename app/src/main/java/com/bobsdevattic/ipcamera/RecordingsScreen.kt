@@ -139,21 +139,21 @@ fun RecordingsScreen(
         }
         if (!onCard) {
             SavedList(listOf(camera), camera, onEdit, onSaveClips) { open = it }
-            return@Column
-        }
-        DayPicker(day) { day = it }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        message?.let { Text(it) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recordings, key = { it.start.toString() + it.end }) {
-                Card(Modifier.fillMaxWidth().clickable { playing = it }) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_sd), contentDescription = null)
-                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                            Text("${it.start.format(TIME)} – ${it.end.format(TIME)}")
-                            Text(duration(it), style = MaterialTheme.typography.bodySmall)
+        } else {
+            DayPicker(day) { day = it }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            message?.let { Text(it) }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(recordings, key = { it.start.toString() + it.end }) {
+                    Card(Modifier.fillMaxWidth().clickable { playing = it }) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_sd), contentDescription = null)
+                            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                                Text("${it.start.format(TIME)} – ${it.end.format(TIME)}")
+                                Text(duration(it), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = "Play")
                         }
-                        Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = "Play")
                     }
                 }
             }

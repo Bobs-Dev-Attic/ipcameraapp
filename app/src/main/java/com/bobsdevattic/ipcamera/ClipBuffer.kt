@@ -94,6 +94,8 @@ class ClipBuffer(
 
     private companion object {
         const val SECOND = 1_000_000L
-        const val MAX_BYTES = 48L * 1024 * 1024
+
+        /** Several cameras may each hold this much. */
+        val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 12).coerceAtMost(48L * 1024 * 1024)
     }
 }

@@ -23,7 +23,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface { App() }
+                Surface {
+                    var report by remember { mutableStateOf(CrashReports.unseen(applicationContext)) }
+                    var updating by remember { mutableStateOf(false) }
+                    val crash = report
+                    if (crash == null) {
+                        App()
+                    } else if (updating) {
+                        val updater = remember { Updater(applicationContext) }
+                        BackHandler { updating = false }
+                        UpdateScreen(updater, onBack = { updating = false })
+                    } else {
+                        CrashScreen(crash, onUpdates = { updating = true }) {
+                            CrashReports.dismiss(applicationContext)
+                            report = null
+                        }
+                    }
+                }
             }
         }
     }

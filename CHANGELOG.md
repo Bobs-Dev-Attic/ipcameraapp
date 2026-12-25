@@ -3,6 +3,13 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.14.1 - 2026-12-25
+
+- After a crash, the app opens on a report of what happened that can be shared, before starting any camera
+- Fixes a crash when a camera sends a control message the app does not know. It now reconnects
+- Fixes crashes when memory runs out while recording, when a memory card lists a recording twice, and when a phone's video decoder hands out pictures that background recording cannot read
+- Background recording no longer restarts the app over and over if it keeps crashing
+
 ## 0.14.0 - 2026-12-24
 
 - Recordings has two tabs: detections saved on this phone, and the camera's memory card. They look different: phone clips have a picture and a green outline
