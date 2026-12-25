@@ -73,13 +73,21 @@ fun CameraVideo(
         // Clear the last failure so that the same one happening again schedules another retry.
         error = null
         rejected = false
-        var exo: ExoPlayer? = null
+        var live: LivePlayer? = null
         if (preview && Connections.isRejected(camera)) {
             buffering = false
             rejected = true
             error = "Login rejected. Edit the camera."
         } else {
-            val created = cameraPlayer(context, camera, stream, variant, tap, sound = !preview)
+            val opened = cameraPlayer(context, camera, stream, variant, tap, sound = !preview) {
+                // Not after this player has been replaced.
+                if (live != null) {
+                    buffering = false
+                    error = "The camera sent something unexpected."
+                }
+            }
+            val created = opened.exo
+            live = opened
             created.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     buffering = playbackState == Player.STATE_BUFFERING
@@ -101,13 +109,13 @@ fun CameraVideo(
             created.volume = if (muted) 0f else 1f
             buffering = true
             created.prepare()
-            exo = created
             player = created
         }
 
         onStopOrDispose {
             player = null
-            exo?.release()
+            live?.release()
+            live = null
         }
     }
 

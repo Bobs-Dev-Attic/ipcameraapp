@@ -59,7 +59,13 @@ class StreamTap {
         val active = listener ?: return
         val data = buffer.data?.duplicate() ?: return
         if (!data.hasRemaining()) return
-        val bytes = ByteArray(data.remaining())
+        val bytes = try {
+            ByteArray(data.remaining())
+        } catch (_: OutOfMemoryError) {
+            // Starting over frees what the recorder holds.
+            format?.let(active::onFormat)
+            return
+        }
         data.get(bytes)
         active.onFrame(Frame(bytes, buffer.timeUs, buffer.isKeyFrame))
     }
@@ -166,6 +172,9 @@ class DetectionRecorder(
                 null
             } catch (e: Exception) {
                 "Could not save: ${e.message ?: e.javaClass.simpleName}"
+            } catch (_: OutOfMemoryError) {
+                runCatching { clips.reset() }
+                "Could not save: not enough memory"
             }
             report(problem)
         }

@@ -1,6 +1,11 @@
 package com.bobsdevattic.ipcamera
 
 import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -39,6 +44,50 @@ object Connections {
     }
 }
 
+/**
+ * The thread a player works on. The player's own thread would take the whole app down when a camera
+ * sends a control message that the RTSP code does not expect. This one calls [onFailure] instead,
+ * on the main thread, and the player is of no more use than after any other error.
+ */
+class PlaybackThread(private val onFailure: () -> Unit) : HandlerThread("playback", Process.THREAD_PRIORITY_AUDIO) {
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun run() {
+        try {
+            super.run()
+        } catch (e: RuntimeException) {
+            recover(e)
+        } catch (e: OutOfMemoryError) {
+            recover(e)
+        }
+    }
+
+    /** Goes on running, because releasing the player still needs its thread. */
+    private fun recover(first: Throwable) {
+        var error: Throwable? = first
+        while (error != null) {
+            Log.w("PlaybackThread", "Playback failed: ${CrashReports.redact(error.toString())}")
+            main.post(onFailure)
+            error = try {
+                Looper.loop()
+                null
+            } catch (e: RuntimeException) {
+                e
+            } catch (e: OutOfMemoryError) {
+                e
+            }
+        }
+    }
+}
+
+/** A live player with the thread it runs on. */
+class LivePlayer(val exo: ExoPlayer, private val thread: PlaybackThread) {
+    fun release() {
+        exo.release()
+        thread.quitSafely()
+    }
+}
+
 /** Makes a player for a camera's live stream, ready to be prepared. */
 @OptIn(UnstableApi::class)
 fun cameraPlayer(
@@ -48,11 +97,16 @@ fun cameraPlayer(
     variant: Int,
     tap: StreamTap,
     sound: Boolean,
-): ExoPlayer {
+    onFailure: () -> Unit,
+): LivePlayer {
     val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(camera.bufferMs, camera.bufferMs * 4, camera.bufferMs / 2, camera.bufferMs)
         .build()
-    val player = ExoPlayer.Builder(context, tap.renderers(context)).setLoadControl(loadControl).build()
+    val thread = PlaybackThread(onFailure).apply { start() }
+    val player = ExoPlayer.Builder(context, tap.renderers(context))
+        .setLoadControl(loadControl)
+        .setPlaybackLooper(thread.looper)
+        .build()
     if (!sound) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
@@ -64,7 +118,7 @@ fun cameraPlayer(
         .createMediaSource(MediaItem.fromUri(camera.rtspUrl(stream, variant)))
     player.setMediaSource(source)
     player.playWhenReady = true
-    return player
+    return LivePlayer(player, thread)
 }
 
 /** The RTSP status behind a playback failure, if the camera sent one. */

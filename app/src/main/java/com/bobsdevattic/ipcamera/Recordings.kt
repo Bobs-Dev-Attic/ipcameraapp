@@ -156,7 +156,8 @@ class ReolinkRecordings(private val camera: Camera) : RecordingSource {
         // Some cameras only keep the lighter stream.
         for (type in listOf("main", "sub")) {
             val files = search(day, type)
-            if (files.isNotEmpty()) return files.sortedByDescending { it.start }
+            // Some cameras list a recording more than once.
+            if (files.isNotEmpty()) return files.distinctBy { it.start to it.end }.sortedByDescending { it.start }
         }
         return emptyList()
     }
