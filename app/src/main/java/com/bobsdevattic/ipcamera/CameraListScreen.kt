@@ -55,6 +55,7 @@ fun CameraListScreen(
     onEdit: (Camera) -> Unit,
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
+    onListen: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
     onReorder: (List<Camera>) -> Unit,
 ) {
@@ -63,7 +64,7 @@ fun CameraListScreen(
     var batterySaver by remember { mutableStateOf(false) }
     if (batterySaver) BatterySaverDialog(cameras) { batterySaver = false }
     val hasCrash = remember { CrashReports.last(context) != null }
-    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onBackground)
+    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onBackground)
 
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }

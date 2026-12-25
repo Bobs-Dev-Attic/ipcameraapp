@@ -43,6 +43,8 @@ data class Camera(
     /** Empty means everything the model knows. */
     val detectGroups: Set<ObjectGroup> = emptySet(),
     val detectCount: CountPosition = CountPosition.TOP_LEFT,
+    /** Sounds to recognise, apart from the objects in the picture. */
+    val sounds: SoundSettings = SoundSettings(),
     val record: RecordSettings = RecordSettings(),
 ) {
     /** Only what affects the connection, so that changing anything else does not interrupt the video. */
@@ -62,14 +64,17 @@ data class Camera(
         )
 
     /** Whether detections save anything. */
-    val records: Boolean get() = detect && record.mode != RecordMode.OFF
+    val records: Boolean get() = (detect || sounds.active) && record.mode != RecordMode.OFF
 
     /** Whether detections save clips with sound. */
     val savesSound: Boolean get() = records && record.mode == RecordMode.CLIP && record.sound
 
+    /** Whether the sound has to be fetched even where it is not played. */
+    val needsSound: Boolean get() = savesSound || sounds.active
+
     /** This camera with detection and saving on. Clips, unless photos were chosen before. */
     fun savingDetections(): Camera = copy(
-        detect = true,
+        detect = detect || !sounds.active,
         record = if (record.mode == RecordMode.OFF) record.copy(mode = RecordMode.CLIP) else record,
     )
 

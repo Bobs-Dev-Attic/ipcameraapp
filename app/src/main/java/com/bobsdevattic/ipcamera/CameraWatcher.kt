@@ -12,9 +12,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Streams one camera without showing it, detects objects and records them. It reconnects after
+ * Streams one camera without showing it, detects objects and sounds and records them. It reconnects after
  * failures until [stop]. Use it from the main thread.
  */
 @OptIn(UnstableApi::class)
@@ -60,6 +61,18 @@ class CameraWatcher(
     @Volatile
     private var detectionFailed = false
 
+    /** Sounds that the next picture is to be saved for. */
+    private val heard = AtomicReference<List<Heard>?>()
+    private var soundProblem: String? = null
+    private val listener = if (camera.sounds.active) {
+        SoundListener(context, camera.sounds, tap, heard::set) {
+            soundProblem = it
+            changed()
+        }
+    } else {
+        null
+    }
+
     init {
         connect()
         main.postDelayed(::checkAlive, CHECK_MS)
@@ -69,6 +82,7 @@ class CameraWatcher(
         stopped = true
         main.removeCallbacksAndMessages(null)
         disconnect()
+        listener?.close()
         recorder.close()
         frames.post {
             detector?.close()
@@ -84,7 +98,7 @@ class CameraWatcher(
     }
 
     private fun changed() {
-        if (!stopped) onChange(state, recorderStatus)
+        if (!stopped) onChange(state, recorderStatus.copy(note = soundProblem))
     }
 
     private fun connect() {
@@ -95,7 +109,7 @@ class CameraWatcher(
         lastFrame = SystemClock.elapsedRealtime()
         val stream = if (camera.record.hd) StreamType.MAIN else StreamType.SUB
         var opened: LivePlayer? = null
-        opened = cameraPlayer(context, camera, stream, variant, tap, if (camera.savesSound) Sound.RECORDED else Sound.NONE) {
+        opened = cameraPlayer(context, camera, stream, variant, tap, if (camera.needsSound) Sound.RECORDED else Sound.NONE) {
             if (opened != null && opened === player && !retryPending) retry()
         }
         val created = opened.exo
@@ -170,7 +184,16 @@ class CameraWatcher(
         if (stopped) return
         val now = SystemClock.elapsedRealtime()
         lastFrame = now
-        if (detectionFailed || now < nextLook) return
+        heard.getAndSet(null)?.let { sounds ->
+            try {
+                recorder.onHeard(sounds) { pictureSize.let { bitmap(source, it.width, it.height) } }
+            } catch (e: Exception) {
+                fail(e)
+            } catch (_: OutOfMemoryError) {
+                // There may be room for the next one.
+            }
+        }
+        if (!camera.detect || detectionFailed || now < nextLook) return
         nextLook = now + 1_000L / camera.detectRate.coerceAtMost(BACKGROUND_DETECT_RATE)
         try {
             if (onlyMotion && !moving(source, now)) return

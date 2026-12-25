@@ -39,8 +39,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private const val RETRY_DELAY_MS = 3_000L
+private const val HEARD_SHOWN_MS = 4_000L
 
 /** How long to wait for video. The player itself waits forever if a slow camera misses its time limit. */
 private const val NO_VIDEO_MS = 25_000L
@@ -71,7 +73,7 @@ fun CameraVideo(
     val tap = remember { StreamTap() }
     val sound = when {
         !preview -> Sound.PLAYED
-        camera.savesSound -> Sound.RECORDED
+        camera.needsSound -> Sound.RECORDED
         else -> Sound.NONE
     }
     var attempt by remember { mutableIntStateOf(0) }
@@ -168,7 +170,7 @@ fun CameraVideo(
     var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
     // Background recording also covers the time the app is open, unless it is in trouble.
     val watched = Watch.covers(camera)
-    val recording = detect && camera.record.mode != RecordMode.OFF && !watched
+    val recording = (detect || camera.sounds.active) && camera.record.mode != RecordMode.OFF && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
     LifecycleStartEffect(recording, camera.id, camera.record, camera.flipHorizontal, camera.flipVertical) {
@@ -180,6 +182,10 @@ fun CameraVideo(
             recorderStatus = RecorderStatus()
         }
     }
+    var heard by remember { mutableStateOf<List<Heard>>(emptyList()) }
+    var soundProblem by remember { mutableStateOf<String?>(null) }
+    // Previews leave it to the background recording. In full screen it is shown what is heard.
+    val listening = camera.sounds.active && !(preview && watched)
     /** The whole picture as it is shown, without the zoom. */
     fun picture(): Bitmap? {
         val size = player?.videoSize ?: return null
@@ -187,6 +193,31 @@ fun CameraVideo(
         if (view == null || size.width == 0) return null
         return view.getBitmap(size.width, size.height)
             ?.let { frame -> flipped(frame, camera.flipHorizontal, camera.flipVertical) }
+    }
+    LifecycleStartEffect(listening, camera.id, camera.sounds) {
+        val active = if (listening) {
+            SoundListener(
+                context,
+                camera.sounds,
+                tap,
+                onHeard = {
+                    heard = it
+                    recorder?.onHeard(it, ::picture)
+                },
+                onProblem = { soundProblem = it },
+            )
+        } else {
+            null
+        }
+        onStopOrDispose {
+            active?.close()
+            heard = emptyList()
+            soundProblem = null
+        }
+    }
+    LaunchedEffect(heard) {
+        delay(HEARD_SHOWN_MS)
+        heard = emptyList()
     }
     if (capture != null) {
         LifecycleStartEffect(capture, camera.id) {
@@ -234,14 +265,16 @@ fun CameraVideo(
             )
             if (detect) detections?.let { DetectionBoxes(it) }
         }
-        if (detect) {
+        if (detect || camera.sounds.active) {
             // A problem is always shown, even with the count hidden.
             val count = detections
                 ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
                 ?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
             val summary = listOfNotNull(
                 "● REC".takeIf { saving.recording },
-                detectionProblem ?: count,
+                (detectionProblem ?: count).takeIf { detect },
+                heard.firstOrNull()?.let { "heard ${it.group.word} ${(it.score * 100).roundToInt()}%" },
+                soundProblem ?: saving.note,
                 saving.problem,
                 if (camera.watched && !watched) "background: ${Watch.states[camera.id] ?: "stopped"}" else null,
             ).joinToString(" · ")

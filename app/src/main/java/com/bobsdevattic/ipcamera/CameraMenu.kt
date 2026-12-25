@@ -31,6 +31,7 @@ fun rememberCameraActions(
     onEdit: (Camera) -> Unit,
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
+    onListen: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
 ): (camera: Camera, showsVideo: Boolean) -> List<MenuAction> {
     val context = LocalContext.current
@@ -52,6 +53,11 @@ fun rememberCameraActions(
                 if (camera.detect) "Turn object detection off" else "Turn object detection on",
                 if (camera.detect) DetectColor else null,
             ) { onDetect(camera, !camera.detect) }.takeIf { showsVideo },
+            MenuAction(
+                R.drawable.ic_hearing,
+                if (camera.sounds.on) "Turn sound detection off" else "Turn sound detection on",
+                if (camera.sounds.on) DetectColor else null,
+            ) { onListen(camera, !camera.sounds.on) }.takeIf { showsVideo },
             MenuAction(
                 R.drawable.ic_smartphone,
                 if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",

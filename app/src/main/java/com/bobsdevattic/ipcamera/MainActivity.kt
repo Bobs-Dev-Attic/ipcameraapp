@@ -96,6 +96,9 @@ private fun App() {
     fun detect(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
 
+    fun listen(camera: Camera, on: Boolean) =
+        update(cameras.map { if (it.id == camera.id) it.copy(sounds = it.sounds.copy(on = on)) else it })
+
     fun background(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.withBackground(on) else it })
 
@@ -134,6 +137,7 @@ private fun App() {
             onEdit = { open(Screen.EDIT, it) },
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
+            onListen = ::listen,
             onBackground = ::background,
         )
 
@@ -185,6 +189,7 @@ private fun App() {
             onEdit = { open(Screen.EDIT, it) },
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
+            onListen = ::listen,
             onBackground = ::background,
             onReorder = ::update,
         )
