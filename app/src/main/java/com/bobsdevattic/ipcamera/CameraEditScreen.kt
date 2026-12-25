@@ -65,9 +65,7 @@ fun CameraEditScreen(
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val initial = remember(camera) { camera ?: CameraBrand.guess(foundName).let {
-            Camera(name = foundName ?: it.defaultName, host = foundHost, brand = it)
-        } }
+    val initial = remember(camera) { camera ?: Camera(name = "", host = foundHost, brand = CameraBrand.guess(foundName)) }
     // Edits live here, above the tabs, so switching tabs keeps them.
     var draft by remember { mutableStateOf(initial) }
     var port by remember { mutableStateOf(initial.port.toString()) }
@@ -79,7 +77,8 @@ fun CameraEditScreen(
     val webPortNumber = webPort.toIntOrNull()?.takeIf { it in 1..65535 }
     val channelNumber = channel.toIntOrNull()?.takeIf { it >= 1 }
     val hostValid = draft.host.isNotBlank() && draft.host.trim().none { it.isWhitespace() || it in "/@?#" }
-    val valid = draft.name.isNotBlank() && hostValid && portNumber != null &&
+    val fallbackName = foundName.takeIf { camera == null } ?: draft.brand.defaultName
+    val valid = hostValid && portNumber != null &&
         webPortNumber != null && channelNumber != null
     // A camera that is not saved yet has nothing to measure.
     val tabs = if (camera == null) EditTab.entries - EditTab.STATS else EditTab.entries
@@ -118,6 +117,7 @@ fun CameraEditScreen(
             when (tab) {
                 EditTab.CONNECTION -> ConnectionTab(
                     draft = draft,
+                    fallbackName = fallbackName,
                     port = port,
                     channel = channel,
                     onDraft = { draft = it },
@@ -133,9 +133,7 @@ fun CameraEditScreen(
                         channel = channelNumber ?: 1,
                     ).takeIf { hostValid },
                     onDetected = { result ->
-                        val renamed = draft.name == draft.brand.defaultName && result.customPath.isBlank()
                         draft = draft.copy(
-                            name = if (renamed) result.brand.defaultName else draft.name,
                             brand = result.brand,
                             customPath = result.customPath,
                             liveStream = result.liveStream,
@@ -165,7 +163,7 @@ fun CameraEditScreen(
                 onClick = {
                     onSave(
                         draft.copy(
-                            name = draft.name.trim(),
+                            name = draft.name.trim().ifEmpty { fallbackName },
                             host = draft.host.trim(),
                             port = portNumber!!,
                             webPort = webPortNumber!!,
@@ -183,6 +181,7 @@ fun CameraEditScreen(
 @Composable
 private fun ConnectionTab(
     draft: Camera,
+    fallbackName: String,
     port: String,
     channel: String,
     onDraft: (Camera) -> Unit,
@@ -198,9 +197,7 @@ private fun ConnectionTab(
     var detecting by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
     Choice("Camera type", CameraBrand.entries.map { it.label to it }, draft.brand) { brand ->
-        // A name the app filled in follows the type; one the user typed stays.
-        val name = if (draft.name == draft.brand.defaultName) brand.defaultName else draft.name
-        onDraft(draft.copy(brand = brand, name = name))
+        onDraft(draft.copy(brand = brand))
     }
     if (draft.brand == CameraBrand.REOLINK) {
         Text(
@@ -209,7 +206,12 @@ private fun ConnectionTab(
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    Field("Name", draft.name, { onDraft(draft.copy(name = it)) })
+    Field(
+        "Name",
+        draft.name,
+        { onDraft(draft.copy(name = it)) },
+        hint = "If left blank: $fallbackName".takeIf { draft.name.isBlank() },
+    )
     Field("IP address or hostname", draft.host, { onDraft(draft.copy(host = it)) }, KeyboardType.Uri)
     Field("RTSP port", port, onPort, KeyboardType.Number)
     Field("Username", draft.username, { onDraft(draft.copy(username = it)) }, KeyboardType.Email)
@@ -464,6 +466,7 @@ private fun Field(
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: (@Composable () -> Unit)? = null,
+    hint: String? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -473,6 +476,7 @@ private fun Field(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, autoCorrectEnabled = false),
         visualTransformation = visualTransformation,
         trailingIcon = trailingIcon,
+        supportingText = hint?.let { { Text(it) } },
         modifier = Modifier.fillMaxWidth(),
     )
 }

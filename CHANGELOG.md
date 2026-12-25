@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.14.2 - 2026-12-25
+
+- The name of a new camera starts out blank. Left blank, the camera is named after its type, or by the name it gave when it was found
+
 ## 0.14.1 - 2026-12-25
 
 - After a crash, the app opens on a report of what happened that can be shared, before starting any camera
