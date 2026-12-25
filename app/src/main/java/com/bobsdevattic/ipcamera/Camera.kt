@@ -62,6 +62,12 @@ data class Camera(
     /** Whether detections save anything. */
     val records: Boolean get() = detect && record.mode != RecordMode.OFF
 
+    /** This camera with detection and saving on. Clips, unless photos were chosen before. */
+    fun savingDetections(): Camera = copy(
+        detect = true,
+        record = if (record.mode == RecordMode.OFF) record.copy(mode = RecordMode.CLIP) else record,
+    )
+
     /** Whether [WatchService] does the recording, instead of the screens that show the camera. */
     val watched: Boolean get() = records && record.background
 

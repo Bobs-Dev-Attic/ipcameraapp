@@ -115,9 +115,7 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit, onRecordings: () -> Unit)
                 if (muted) "Turn sound on" else "Turn sound off",
                 tint = Color.White,
             ) { muted = !muted }
-            if (camera.hasRecordings) {
-                IconAction(R.drawable.ic_video_library, "Recordings", tint = Color.White, onClick = onRecordings)
-            }
+            IconAction(R.drawable.ic_video_library, "Recordings", tint = Color.White, onClick = onRecordings)
         }
     }
 }

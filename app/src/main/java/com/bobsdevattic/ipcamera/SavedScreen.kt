@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,32 +56,72 @@ import java.time.format.FormatStyle
 
 private val WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
 private const val THUMBNAIL_WIDTH = 320
+private const val RELOAD_MS = 5_000L
 
-/** Shows the clips and photos that detections saved on this phone. */
+/** Shows the clips and photos that detections on all cameras saved on this phone. */
 @Composable
-fun SavedScreen(cameras: List<Camera>, onEdit: (Camera) -> Unit, onBack: () -> Unit) {
+fun SavedScreen(
+    cameras: List<Camera>,
+    onEdit: (Camera) -> Unit,
+    onSaveClips: (Camera) -> Unit,
+    onBack: () -> Unit,
+) {
+    var open by remember { mutableStateOf<SavedFile?>(null) }
+    open?.let { item ->
+        SavedViewer(item, cameras.find { it.id == item.cameraId }) { open = null }
+        return
+    }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
+            Text("Saved clips", style = MaterialTheme.typography.headlineMedium)
+        }
+        SavedList(cameras, null, onEdit, onSaveClips) { open = it }
+    }
+}
+
+/** Plays a clip or shows a photo that was saved on this phone. */
+@Composable
+fun SavedViewer(item: SavedFile, camera: Camera?, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val title = "${item.label}, ${item.time.format(WHEN)}"
+    if (item.isClip) {
+        val recording = remember(item) {
+            Recording(item.time, item.time, listOf(Uri.fromFile(item.file).toString()))
+        }
+        RecordingPlayer(camera ?: Camera(name = "", host = ""), recording, title, onClose)
+    } else {
+        PhotoViewer(item.file, title, onClose)
+    }
+}
+
+/** Lists what is saved on this phone, from [only] one camera or from all, and says what each camera saves. */
+@Composable
+fun SavedList(
+    cameras: List<Camera>,
+    only: Camera?,
+    onEdit: (Camera) -> Unit,
+    onSaveClips: (Camera) -> Unit,
+    onOpen: (SavedFile) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = remember { SavedFiles(context.applicationContext) }
     var saved by remember { mutableStateOf<List<SavedFile>?>(null) }
-    var open by remember { mutableStateOf<SavedFile?>(null) }
     var deleting by remember { mutableStateOf<SavedFile?>(null) }
-    LaunchedEffect(Unit) { saved = withContext(Dispatchers.IO) { store.list() } }
 
-    fun cameraOf(item: SavedFile) = cameras.find { it.id == item.cameraId }
-
-    open?.let { item ->
-        BackHandler { open = null }
-        val title = "${item.label}, ${item.time.format(WHEN)}"
-        if (item.isClip) {
-            val recording = remember(item) {
-                Recording(item.time, item.time, listOf(Uri.fromFile(item.file).toString()))
-            }
-            RecordingPlayer(cameraOf(item) ?: Camera(name = "", host = ""), recording, title) { open = null }
-        } else {
-            PhotoViewer(item.file, title) { open = null }
+    suspend fun load() {
+        saved = withContext(Dispatchers.IO) { store.list().filter { only == null || it.cameraId == only.id } }
+    }
+    LaunchedEffect(only?.id) {
+        // Background recording may add clips while the list is open.
+        while (true) {
+            load()
+            delay(RELOAD_MS)
         }
-        return
     }
 
     deleting?.let { item ->
@@ -89,10 +132,8 @@ fun SavedScreen(cameras: List<Camera>, onEdit: (Camera) -> Unit, onBack: () -> U
                 TextButton(onClick = {
                     deleting = null
                     scope.launch {
-                        saved = withContext(Dispatchers.IO) {
-                            item.file.delete()
-                            store.list()
-                        }
+                        withContext(Dispatchers.IO) { item.file.delete() }
+                        load()
                     }
                 }) { IconLabel(R.drawable.ic_delete, "Delete") }
             },
@@ -102,49 +143,60 @@ fun SavedScreen(cameras: List<Camera>, onEdit: (Camera) -> Unit, onBack: () -> U
         )
     }
 
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val list = saved
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
-            Column {
-                Text("Saved clips", style = MaterialTheme.typography.headlineMedium)
-                if (!list.isNullOrEmpty()) {
+    val list = saved
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(if (only == null) cameras else listOf(only), key = { it.id }) { camera ->
+            SavingState(camera, named = only == null, onEdit, onSaveClips)
+        }
+        item {
+            when {
+                list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                list.isEmpty() -> Text("Nothing saved on this phone yet.")
+                else -> {
                     val size = remember(list) { Formatter.formatShortFileSize(context, list.sumOf { it.file.length() }) }
-                    Text("${list.size} on this phone, $size", style = MaterialTheme.typography.bodySmall)
+                    Text("${list.size} saved, $size", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        if (list == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else if (list.isEmpty()) {
-            Text("Nothing saved yet. What each camera saves is set on its Detect tab.")
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(cameras, key = { it.id }) { camera ->
+        items(list.orEmpty(), key = { it.file.path }) { item ->
+            Card(Modifier.fillMaxWidth().clickable { onOpen(item) }, border = BorderStroke(1.dp, DetectColor)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(camera.name)
-                        Text(savingState(camera), style = MaterialTheme.typography.bodySmall)
+                    Thumbnail(item)
+                    Column(Modifier.weight(1f).padding(8.dp)) {
+                        Text(item.label.replaceFirstChar { it.uppercase() }, color = DetectColor)
+                        if (only == null) {
+                            val name = cameras.find { it.id == item.cameraId }?.name ?: "Deleted camera"
+                            Text(name, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(item.time.format(WHEN), style = MaterialTheme.typography.bodySmall)
                     }
-                    IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
+                    IconAction(R.drawable.ic_share, "Share") { share(context, item) }
+                    IconAction(R.drawable.ic_delete, "Delete") { deleting = item }
                 }
             }
-            items(list.orEmpty(), key = { it.file.path }) { item ->
-                Card(Modifier.fillMaxWidth().clickable { open = item }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Thumbnail(item)
-                        Column(Modifier.weight(1f).padding(8.dp)) {
-                            Text(item.label.replaceFirstChar { it.uppercase() })
-                            Text(cameraOf(item)?.name ?: "Deleted camera", style = MaterialTheme.typography.bodySmall)
-                            Text(item.time.format(WHEN), style = MaterialTheme.typography.bodySmall)
-                        }
-                        IconAction(R.drawable.ic_share, "Share") { share(context, item) }
-                        IconAction(R.drawable.ic_delete, "Delete") { deleting = item }
-                    }
-                }
+        }
+    }
+}
+
+/** What [camera] saves on this phone, with a button to start saving if it does not. */
+@Composable
+private fun SavingState(
+    camera: Camera,
+    named: Boolean,
+    onEdit: (Camera) -> Unit,
+    onSaveClips: (Camera) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (named) Text(camera.name)
+                Text(savingState(camera), style = MaterialTheme.typography.bodySmall)
+            }
+            IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
+        }
+        if (!camera.records) {
+            Button(onClick = { onSaveClips(camera) }) {
+                IconLabel(R.drawable.ic_smartphone, "Save detections on this phone")
             }
         }
     }

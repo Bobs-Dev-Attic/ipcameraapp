@@ -219,9 +219,7 @@ private fun CameraFooter(
                 tint = if (camera.detect) DetectColor else null,
             ) { onDetect(camera, !camera.detect) }
         }
-        if (camera.hasRecordings) {
-            IconAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) }
-        }
+        IconAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) }
         IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
     }
     if (layout == CameraLayout.GRID) {

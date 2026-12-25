@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.14.0 - 2026-12-24
+
+- Recordings has two tabs: detections saved on this phone, and the camera's memory card. They look different: phone clips have a picture and a green outline
+- Every camera has a Recordings button, and a camera that saves nothing offers one button to start
+
 ## 0.13.0 - 2026-12-24
 
 - Press and hold a camera on the Cameras page, then drag it, to change the order

@@ -1,6 +1,7 @@
 package com.bobsdevattic.ipcamera
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CameraTest {
@@ -43,5 +44,14 @@ class CameraTest {
         assertEquals("${base}h265Preview_01_main", reolink.rtspUrl(StreamType.MAIN, 2))
         assertEquals(CameraBrand.REOLINK, CameraBrand.guess("IPC RLC-812A"))
         assertEquals(CameraBrand.LOREX, CameraBrand.guess(null))
+    }
+
+    @Test
+    fun savingDetectionsTurnsOnBothButKeepsPhotos() {
+        val off = Camera(name = "a", host = "h")
+        assertEquals(RecordMode.CLIP, off.savingDetections().record.mode)
+        assertTrue(off.savingDetections().records)
+        val photos = off.copy(record = RecordSettings(mode = RecordMode.PHOTO))
+        assertEquals(RecordMode.PHOTO, photos.savingDetections().record.mode)
     }
 }
