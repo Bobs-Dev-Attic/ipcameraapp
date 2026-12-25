@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.18.0 - 2026-12-25
+
+- New Battery saver in the main menu, for detection with the app closed
+- Pause away from home Wi-Fi: on unless turned off. It pauses without Wi-Fi, or when no camera answers, and goes on by itself
+- Only while charging: off unless turned on
+
 ## 0.17.0 - 2026-12-25
 
 - Each camera's menu can turn detection with the app closed on and off
