@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +59,7 @@ import java.time.format.FormatStyle
 private val WHEN = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
 private const val THUMBNAIL_WIDTH = 320
 private const val RELOAD_MS = 5_000L
+private const val MEGABYTE = 1024L * 1024L
 
 /** Shows the clips and photos that detections on all cameras saved on this phone. */
 @Composable
@@ -87,14 +90,36 @@ fun SavedScreen(
 @Composable
 fun SavedViewer(item: SavedFile, camera: Camera?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
+    val save = rememberGallerySave()
     val title = "${item.label}, ${item.time.format(WHEN)}"
     if (item.isClip) {
         val recording = remember(item) {
             Recording(item.time, item.time, listOf(Uri.fromFile(item.file).toString()))
         }
-        RecordingPlayer(camera ?: Camera(name = "", host = ""), recording, title, onClose)
+        RecordingPlayer(camera ?: Camera(name = "", host = ""), recording, title, onClose) { player, modifier ->
+            ClipControls(player, item.file, modifier) { save(item, camera?.name) }
+        }
     } else {
-        PhotoViewer(item.file, title, onClose)
+        PhotoViewer(item.file, title, onSave = { save(item, camera?.name) }, onClose)
+    }
+}
+
+/** Copies a file to the Gallery and says how that went. The name is the camera's. */
+@Composable
+private fun rememberGallerySave(): (SavedFile, String?) -> Unit {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    return { item, name ->
+        if (!busy) {
+            busy = true
+            scope.launch {
+                // Finished even if the screen is closed, so that no half a file is left.
+                val result = withContext(NonCancellable + Dispatchers.IO) { saveToGallery(context, item, name) }
+                busy = false
+                Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }
 
@@ -112,6 +137,7 @@ fun SavedList(
     val store = remember { SavedFiles(context.applicationContext) }
     var saved by remember { mutableStateOf<List<SavedFile>?>(null) }
     var deleting by remember { mutableStateOf<SavedFile?>(null) }
+    val save = rememberGallerySave()
 
     suspend fun load() {
         saved = withContext(Dispatchers.IO) { store.list().filter { only == null || it.cameraId == only.id } }
@@ -146,7 +172,8 @@ fun SavedList(
     val list = saved
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(if (only == null) cameras else listOf(only), key = { it.id }) { camera ->
-            SavingState(camera, named = only == null, onEdit, onSaveClips)
+            val used = remember(list) { list.orEmpty().filter { it.cameraId == camera.id }.sumOf { it.file.length() } }
+            SavingState(camera, used, named = only == null, onEdit, onSaveClips)
         }
         item {
             when {
@@ -164,14 +191,18 @@ fun SavedList(
                     Thumbnail(item)
                     Column(Modifier.weight(1f).padding(8.dp)) {
                         Text(item.label.replaceFirstChar { it.uppercase() }, color = DetectColor)
+                        val name = cameras.find { it.id == item.cameraId }?.name
                         if (only == null) {
-                            val name = cameras.find { it.id == item.cameraId }?.name ?: "Deleted camera"
-                            Text(name, style = MaterialTheme.typography.bodySmall)
+                            Text(name ?: "Deleted camera", style = MaterialTheme.typography.bodySmall)
                         }
                         Text(item.time.format(WHEN), style = MaterialTheme.typography.bodySmall)
+                        Row {
+                            if (item.isClip) IconAction(R.drawable.ic_play_arrow, "Play") { onOpen(item) }
+                            IconAction(R.drawable.ic_download, "Save to Gallery") { save(item, name) }
+                            IconAction(R.drawable.ic_share, "Share") { share(context, item) }
+                            IconAction(R.drawable.ic_delete, "Delete") { deleting = item }
+                        }
                     }
-                    IconAction(R.drawable.ic_share, "Share") { share(context, item) }
-                    IconAction(R.drawable.ic_delete, "Delete") { deleting = item }
                 }
             }
         }
@@ -182,6 +213,7 @@ fun SavedList(
 @Composable
 private fun SavingState(
     camera: Camera,
+    used: Long,
     named: Boolean,
     onEdit: (Camera) -> Unit,
     onSaveClips: (Camera) -> Unit,
@@ -191,6 +223,13 @@ private fun SavingState(
             Column(Modifier.weight(1f)) {
                 if (named) Text(camera.name)
                 Text(savingState(camera), style = MaterialTheme.typography.bodySmall)
+                if (camera.records || used > 0) {
+                    Text(
+                        "${used / MEGABYTE} of ${camera.record.limitMb} MB used. " +
+                            "When full, new files replace the oldest.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
         }
@@ -246,7 +285,7 @@ private fun decode(file: File, width: Int): Bitmap? {
 }
 
 @Composable
-private fun PhotoViewer(file: File, title: String, onClose: () -> Unit) {
+private fun PhotoViewer(file: File, title: String, onSave: () -> Unit, onClose: () -> Unit) {
     val picture by produceState<Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { decode(file, 1920) }
     }
@@ -254,7 +293,8 @@ private fun PhotoViewer(file: File, title: String, onClose: () -> Unit) {
         picture?.let { Image(it.asImageBitmap(), contentDescription = title, modifier = Modifier.fillMaxSize()) }
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction(R.drawable.ic_arrow_back, "Back to saved clips", tint = Color.White, onClick = onClose)
-            Text(title, color = Color.White)
+            Text(title, Modifier.weight(1f), color = Color.White)
+            IconAction(R.drawable.ic_download, "Save to Gallery", tint = Color.White, onClick = onSave)
         }
     }
 }

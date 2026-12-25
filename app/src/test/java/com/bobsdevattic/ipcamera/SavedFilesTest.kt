@@ -30,6 +30,21 @@ class SavedFilesTest {
     }
 
     @Test
+    fun stepsToTheNextFrame() {
+        val frames = listOf(0L, 33L, 66L)
+        assertEquals(33L, nextFrame(frames, 0))
+        assertEquals(66L, nextFrame(frames, 40))
+        assertEquals(null, nextFrame(frames, 66))
+    }
+
+    @Test
+    fun namesTheGalleryCopySafely() {
+        val files = SavedFiles(folder.root)
+        files.save("a", 0, 1, "person+car")
+        assertEquals("Front-Back 2026-12-24 12.00.00 person, car.mp4", galleryName(files.list().single(), "Front/Back"))
+    }
+
+    @Test
     fun keepsTheNewestEvenWhenItIsTooLarge() {
         val files = SavedFiles(folder.root)
         files.save("a", 0, 1)

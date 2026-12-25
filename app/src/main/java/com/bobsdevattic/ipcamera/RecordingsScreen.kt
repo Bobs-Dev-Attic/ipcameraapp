@@ -63,7 +63,7 @@ fun RecordingsScreen(
     // The card is only read once its tab has been opened.
     var cardWanted by remember { mutableStateOf(onCard) }
     var open by remember { mutableStateOf<SavedFile?>(null) }
-    val source = remember(camera.id) { recordingSource(camera) }
+    val source = remember(camera.connection, camera.webPort) { recordingSource(camera) }
     DisposableEffect(source) {
         // Logging out uses the network, and this screen's own coroutines are ending.
         onDispose { thread { source.close() } }
@@ -104,7 +104,12 @@ fun RecordingsScreen(
 
     playing?.let {
         BackHandler { playing = null }
-        RecordingPlayer(camera, it, title = "${day.format(DAY)}, ${it.start.format(TIME)}") { playing = null }
+        RecordingPlayer(
+            camera,
+            it,
+            title = "${day.format(DAY)}, ${it.start.format(TIME)}",
+            onClose = { playing = null },
+        )
         return
     }
 

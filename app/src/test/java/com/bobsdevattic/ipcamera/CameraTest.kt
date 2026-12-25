@@ -47,6 +47,29 @@ class CameraTest {
     }
 
     @Test
+    fun triesTheOtherBrandWhenAPathIsRefusedAndRemembersIt() {
+        var variant = Connections.variant(camera)
+        assertEquals(0, variant)
+        assertEquals("a refused login is not a wrong path", 0, Connections.failed(camera.copy(id = "x"), variant, 401))
+        variant = Connections.failed(camera, variant, 404)
+        assertTrue(camera.rtspUrl(StreamType.SUB, variant).endsWith("/Preview_01_sub"))
+        Connections.worked(camera, variant)
+        assertEquals(CameraBrand.REOLINK, Connections.learned.remove(camera.id))
+        // The same path comes first once the camera's brand is corrected.
+        assertEquals(0, Connections.variant(camera.copy(brand = CameraBrand.REOLINK)))
+    }
+
+    @Test
+    fun allSpellingsComeRoundToTheFirst() {
+        var variant = 0
+        val urls = List(camera.spellings.size) {
+            camera.rtspUrl(StreamType.SUB, variant).also { variant = Connections.failed(camera, variant, 404) }
+        }
+        assertEquals(urls.size, urls.toSet().size)
+        assertEquals(0, variant)
+    }
+
+    @Test
     fun savingDetectionsTurnsOnBothButKeepsPhotos() {
         val off = Camera(name = "a", host = "h")
         assertEquals(RecordMode.CLIP, off.savingDetections().record.mode)

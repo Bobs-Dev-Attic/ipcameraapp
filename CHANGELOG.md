@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.15.0 - 2026-12-25
+
+- Saved clips have Play, Rewind 5 seconds and Next frame buttons, and a position slider
+- Save to Gallery copies a clip or photo out of the app, where the storage limit does not reach it
+- Saved clips shows how much of each camera's storage is used, and that new files replace the oldest when it is full
+- The camera type is no longer a setting. The app tries the other makes' stream paths by itself and remembers the one that works
+- A camera without a name is named after its address
+
 ## 0.14.3 - 2026-12-25
 
 - Fixes the crash on phones such as the Galaxy S25 Edge while detections are being saved. The app read video pictures in a way those phones do not allow

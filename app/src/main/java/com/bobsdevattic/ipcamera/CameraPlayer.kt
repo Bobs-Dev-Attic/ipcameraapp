@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -24,15 +25,21 @@ object Connections {
     private val rejected = mutableSetOf<Camera>()
 
     /** The path spelling that last played for each camera, so it is tried first. */
-    private val variants = mutableMapOf<String, Int>()
+    private val spellings = mutableMapOf<String, Spelling>()
+
+    /** Brands that turned out to be another than the camera's settings say, by camera, until those are corrected. */
+    val learned = mutableStateMapOf<String, CameraBrand>()
 
     fun isRejected(camera: Camera): Boolean = camera.connection in rejected
 
-    fun variant(camera: Camera): Int = variants[camera.id] ?: 0
+    fun variant(camera: Camera): Int = camera.spellings.indexOf(spellings[camera.id]).coerceAtLeast(0)
 
     fun worked(camera: Camera, variant: Int) {
         rejected.remove(camera.connection)
-        variants[camera.id] = variant
+        if (camera.customPath.isNotBlank()) return
+        val spelling = camera.spellings[variant]
+        spellings[camera.id] = spelling
+        if (spelling.brand != camera.brand) learned[camera.id] = spelling.brand
     }
 
     /** Takes note of a failure, and returns the path spelling to try next. */
@@ -40,7 +47,7 @@ object Connections {
         if (status == 401) rejected.add(camera.connection)
         // The camera answered but refused the path: try its other spelling next time.
         val refusedPath = status != null && status != 401 && camera.customPath.isBlank()
-        return if (refusedPath) (variant + 1) % camera.brand.variants else variant
+        return if (refusedPath) (variant + 1) % camera.spellings.size else variant
     }
 }
 
