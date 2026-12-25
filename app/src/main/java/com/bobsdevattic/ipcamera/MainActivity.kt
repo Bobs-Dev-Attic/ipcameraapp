@@ -50,6 +50,8 @@ private fun App() {
         Watch.sync(context, newList)
     }
 
+    fun saveClips(camera: Camera) = update(cameras.map { if (it.id == camera.id) it.savingDetections() else it })
+
     fun open(target: Screen, camera: Camera?) {
         selectedId = camera?.id
         screen = target
@@ -90,12 +92,15 @@ private fun App() {
 
         screen == Screen.RECORDINGS && selected != null -> RecordingsScreen(
             camera = selected,
+            onEdit = { open(Screen.EDIT, it) },
+            onSaveClips = ::saveClips,
             onBack = { open(Screen.LIST, null) },
         )
 
         screen == Screen.SAVED -> SavedScreen(
             cameras = cameras,
             onEdit = { open(Screen.EDIT, it) },
+            onSaveClips = ::saveClips,
             onBack = { open(Screen.LIST, null) },
         )
 

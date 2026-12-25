@@ -18,6 +18,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -28,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +50,20 @@ import kotlin.concurrent.thread
 private val TIME = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
 private val DAY = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
-/** Browses and plays what is on the camera's memory card, one day at a time. */
+/** What detections on [camera] saved on this phone, and what is on its memory card, one day at a time. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
-    val source = remember(camera) { recordingSource(camera) }
+fun RecordingsScreen(
+    camera: Camera,
+    onEdit: (Camera) -> Unit,
+    onSaveClips: (Camera) -> Unit,
+    onBack: () -> Unit,
+) {
+    var onCard by rememberSaveable { mutableStateOf(false) }
+    // The card is only read once its tab has been opened.
+    var cardWanted by remember { mutableStateOf(onCard) }
+    var open by remember { mutableStateOf<SavedFile?>(null) }
+    val source = remember(camera.id) { recordingSource(camera) }
     DisposableEffect(source) {
         // Logging out uses the network, and this screen's own coroutines are ending.
         onDispose { thread { source.close() } }
@@ -62,7 +75,8 @@ fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<Recording?>(null) }
 
-    LaunchedEffect(source, day, round) {
+    LaunchedEffect(source, day, round, cardWanted) {
+        if (!cardWanted) return@LaunchedEffect
         loading = true
         message = null
         recordings = emptyList()
@@ -83,6 +97,11 @@ fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
         loading = false
     }
 
+    open?.let {
+        SavedViewer(it, camera) { open = null }
+        return
+    }
+
     playing?.let {
         BackHandler { playing = null }
         RecordingPlayer(camera, it, title = "${day.format(DAY)}, ${it.start.format(TIME)}") { playing = null }
@@ -99,7 +118,28 @@ fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
                 Text("Recordings", style = MaterialTheme.typography.headlineMedium)
                 Text(camera.name, style = MaterialTheme.typography.bodySmall)
             }
-            IconAction(R.drawable.ic_refresh, "Refresh", enabled = !loading) { round++ }
+            if (onCard) IconAction(R.drawable.ic_refresh, "Refresh", enabled = !loading) { round++ }
+        }
+        if (camera.hasRecordings) PrimaryTabRow(selectedTabIndex = if (onCard) 1 else 0) {
+            Tab(
+                selected = !onCard,
+                onClick = { onCard = false },
+                text = { Text("This phone") },
+                icon = { Icon(painterResource(R.drawable.ic_smartphone), contentDescription = null) },
+            )
+            Tab(
+                selected = onCard,
+                onClick = {
+                    onCard = true
+                    cardWanted = true
+                },
+                text = { Text("Memory card") },
+                icon = { Icon(painterResource(R.drawable.ic_sd), contentDescription = null) },
+            )
+        }
+        if (!onCard) {
+            SavedList(listOf(camera), camera, onEdit, onSaveClips) { open = it }
+            return@Column
         }
         DayPicker(day) { day = it }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -108,7 +148,8 @@ fun RecordingsScreen(camera: Camera, onBack: () -> Unit) {
             items(recordings, key = { it.start.toString() + it.end }) {
                 Card(Modifier.fillMaxWidth().clickable { playing = it }) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Icon(painterResource(R.drawable.ic_sd), contentDescription = null)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
                             Text("${it.start.format(TIME)} – ${it.end.format(TIME)}")
                             Text(duration(it), style = MaterialTheme.typography.bodySmall)
                         }
