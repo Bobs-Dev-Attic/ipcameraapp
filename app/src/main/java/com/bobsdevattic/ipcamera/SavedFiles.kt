@@ -5,17 +5,30 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** A clip or photo saved on this phone when something was detected. */
+/** A clip or photo saved on this phone, when something was detected or by hand. */
 data class SavedFile(val file: File, val cameraId: String, val time: LocalDateTime, val label: String) {
     val isClip: Boolean get() = file.extension == "mp4"
 
     /** What was seen, such as `person` and `traffic light`. */
-    val objects: List<String> get() = label.split(", ").filter { it.isNotBlank() }
+    val objects: List<String>
+        get() = if (label == RECORDING || label == SCREENSHOT) emptyList() else label.split(", ").filter { it.isNotBlank() }
+
+    companion object {
+        /** Labels of what the user saved by hand. */
+        const val RECORDING = "recording"
+        const val SCREENSHOT = "screenshot"
+    }
 }
 
-/** What detections saved, in the app's own storage with one folder for each camera. */
+/** What was saved from the cameras, in the app's own storage with one folder for each camera. */
 class SavedFiles(private val root: File) {
     constructor(context: Context) : this(File(context.getExternalFilesDir(null) ?: context.filesDir, "saved"))
+
+    val isAlmostFull: Boolean
+        get() {
+            root.mkdirs()
+            return root.usableSpace < MIN_FREE_BYTES
+        }
 
     /** Newest first. */
     fun list(): List<SavedFile> = root.listFiles().orEmpty()
@@ -34,8 +47,11 @@ class SavedFiles(private val root: File) {
     }
 
     class Pending(val part: File, private val target: File) {
-        fun keep(limitMb: Int) {
-            if (part.renameTo(target)) prune(target, limitMb * 1024L * 1024L)
+        /** Returns the finished file. */
+        fun keep(limitMb: Int): SavedFile? {
+            if (!part.renameTo(target)) return null
+            prune(target, limitMb * 1024L * 1024L)
+            return parse(target, target.parentFile?.name.orEmpty())
         }
 
         fun discard() {
@@ -44,6 +60,7 @@ class SavedFiles(private val root: File) {
     }
 
     companion object {
+        private const val MIN_FREE_BYTES = 200L * 1024 * 1024
         private const val PART = ".part"
         private const val STALE_MS = 60 * 60 * 1000L
         private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")

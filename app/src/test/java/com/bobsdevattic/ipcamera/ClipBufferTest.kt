@@ -43,6 +43,21 @@ class ClipBufferTest {
     }
 
     @Test
+    fun aRecordingByHandStartsAtOnceAndStopsWhenAsked() {
+        val buffer = buffer(before = 0, length = 1800, wait = 0)
+        buffer.play(0, 55)
+        buffer.trigger("recording")
+        buffer.play(55, 300)
+        buffer.stop()
+        assertFalse(buffer.recording)
+        // The key frame before 5.4 s is at 4 s.
+        assertTrue(clips.single().startsAtKey && clips.single().finished)
+        assertEquals(260, clips.single().times.size)
+        buffer.trigger("recording")
+        assertEquals("another can follow at once", 2, clips.size)
+    }
+
+    @Test
     fun ignoresDetectionsDuringAClipAndTheWaitAfterIt() {
         val buffer = buffer(before = 0, length = 10, wait = 30)
         buffer.play(0, 50)

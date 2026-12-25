@@ -1,5 +1,8 @@
 package com.bobsdevattic.ipcamera
 
+import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.compose.runtime.SideEffect
 import android.view.TextureView
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
@@ -55,6 +58,8 @@ fun CameraVideo(
     preview: Boolean = false,
     /** Draws boxes around the objects found in the picture. */
     detect: Boolean = false,
+    /** For recording and taking pictures by hand, when wanted. */
+    capture: LiveCapture? = null,
     /** Called once a second with what the player reports, when wanted. */
     onStats: ((StreamStats) -> Unit)? = null,
 ) {
@@ -160,6 +165,29 @@ fun CameraVideo(
             recorderStatus = RecorderStatus()
         }
     }
+    /** The whole picture as it is shown, without the zoom. */
+    fun picture(): Bitmap? {
+        val size = player?.videoSize ?: return null
+        val view = playerView?.videoSurfaceView as? TextureView
+        if (view == null || size.width == 0) return null
+        return view.getBitmap(size.width, size.height)
+            ?.let { frame -> flipped(frame, camera.flipHorizontal, camera.flipVertical) }
+    }
+    if (capture != null) {
+        LifecycleStartEffect(capture, camera.id) {
+            val app = context.applicationContext
+            val active = LiveRecorder(app, camera, tap, { capture.recording = it }) {
+                Toast.makeText(app, it, Toast.LENGTH_LONG).show()
+            }
+            capture.recorder = active
+            onStopOrDispose {
+                capture.recorder = null
+                // Also keeps what was recorded so far.
+                active.close()
+            }
+        }
+        SideEffect { capture.picture = ::picture }
+    }
     if (detect) {
         DetectionLoop(
             camera,
@@ -168,13 +196,7 @@ fun CameraVideo(
             onResult = {
                 detections = it
                 if (it != null) {
-                    val size = player?.videoSize
-                    recorder?.onDetected(it.objects) {
-                        val view = playerView?.videoSurfaceView as? TextureView
-                        if (view == null || size == null || size.width == 0) return@onDetected null
-                        view.getBitmap(size.width, size.height)
-                            ?.let { frame -> flipped(frame, camera.flipHorizontal, camera.flipVertical) }
-                    }
+                    recorder?.onDetected(it.objects, ::picture)
                 }
             },
             onFailure = { detectionProblem = it },

@@ -53,6 +53,17 @@ class SavedFilesTest {
     }
 
     @Test
+    fun whatIsSavedByHandIsNotAnObject() {
+        val files = SavedFiles(folder.root)
+        val pending = files.start("a", SavedFile.SCREENSHOT, "jpg", noon)
+        pending.part.writeBytes(ByteArray(1))
+        val kept = pending.keep(1)
+        assertEquals(files.list().single(), kept)
+        assertEquals("screenshot", kept?.label)
+        assertEquals(emptyList<String>(), kept?.objects)
+    }
+
+    @Test
     fun readsBackWhatWasSeenAndHidesUnfinishedFiles() {
         val files = SavedFiles(folder.root)
         files.save("a", 0, 1, "person+traffic light")

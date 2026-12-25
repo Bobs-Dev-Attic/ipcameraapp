@@ -26,7 +26,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
-/** Hands the camera's compressed video, on its way to the decoder, to a recorder. */
+/** Hands the camera's compressed video, on its way to the decoder, to recorders. */
 @OptIn(UnstableApi::class)
 class StreamTap {
     interface Listener {
@@ -35,39 +35,40 @@ class StreamTap {
     }
 
     private var format: Format? = null
-    private var listener: Listener? = null
+    private val listeners = mutableListOf<Listener>()
 
     @Synchronized
     fun attach(newListener: Listener) {
-        listener = newListener
+        listeners.add(newListener)
         format?.let(newListener::onFormat)
     }
 
     @Synchronized
     fun detach(oldListener: Listener) {
-        if (listener === oldListener) listener = null
+        listeners.remove(oldListener)
     }
 
     @Synchronized
     private fun onFormat(newFormat: Format) {
         format = newFormat
-        listener?.onFormat(newFormat)
+        listeners.forEach { it.onFormat(newFormat) }
     }
 
     @Synchronized
     private fun onBuffer(buffer: DecoderInputBuffer) {
-        val active = listener ?: return
+        if (listeners.isEmpty()) return
         val data = buffer.data?.duplicate() ?: return
         if (!data.hasRemaining()) return
         val bytes = try {
             ByteArray(data.remaining())
         } catch (_: OutOfMemoryError) {
             // Starting over frees what the recorder holds.
-            format?.let(active::onFormat)
+            format?.let { same -> listeners.forEach { it.onFormat(same) } }
             return
         }
         data.get(bytes)
-        active.onFrame(Frame(bytes, buffer.timeUs, buffer.isKeyFrame))
+        val frame = Frame(bytes, buffer.timeUs, buffer.isKeyFrame)
+        listeners.forEach { it.onFrame(frame) }
     }
 
     /** Makes players whose video passes through this tap. */
@@ -155,7 +156,7 @@ class DetectionRecorder(
         if (now < nextPhoto) return
         val photo = picture() ?: return
         nextPhoto = now + settings.wait.coerceAtLeast(MIN_PHOTO_WAIT) * 1_000L
-        work { savePhoto(photo, label) }
+        work { files.savePhoto(photo, camera, label) }
     }
 
     /** Finishes a running clip. */
@@ -193,36 +194,43 @@ class DetectionRecorder(
         main.post { onStatus(status) }
     }
 
-    private fun checkSpace(pending: SavedFiles.Pending) {
-        val free = pending.part.parentFile?.usableSpace ?: 0
-        if (free < MIN_FREE_BYTES) throw IOException("this phone is almost out of storage")
-    }
-
-    private fun savePhoto(picture: Bitmap, label: String) {
-        val pending = files.start(camera.id, label, "jpg")
-        checkSpace(pending)
-        try {
-            pending.part.outputStream().use {
-                picture.compress(Bitmap.CompressFormat.JPEG, 90, it)
-            }
-            pending.keep(settings.limitMb)
-        } catch (e: IOException) {
-            pending.discard()
-            throw e
-        }
-    }
-
     private fun openClip(label: String): ClipWriter? {
         val video = format ?: return null
-        val pending = files.start(camera.id, label, "mp4")
-        checkSpace(pending)
-        return Mp4Clip(pending, muxerFormat(video), settings.limitMb)
+        return files.startClip(video, camera, label)
     }
 
     private companion object {
         const val MIN_PHOTO_WAIT = 5
-        const val MIN_FREE_BYTES = 200L * 1024 * 1024
     }
+}
+
+private fun SavedFiles.checkSpace() {
+    if (isAlmostFull) throw IOException("this phone is almost out of storage")
+}
+
+/** Saves [picture] and returns the file. */
+fun SavedFiles.savePhoto(picture: Bitmap, camera: Camera, label: String): SavedFile? {
+    checkSpace()
+    val pending = start(camera.id, label, "jpg")
+    try {
+        pending.part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        return pending.keep(camera.record.limitMb)
+    } catch (e: IOException) {
+        pending.discard()
+        throw e
+    }
+}
+
+/** Starts a clip of video in [format]. [onKept] gets the finished file. */
+@OptIn(UnstableApi::class)
+fun SavedFiles.startClip(
+    format: Format,
+    camera: Camera,
+    label: String,
+    onKept: (SavedFile?) -> Unit = {},
+): ClipWriter {
+    checkSpace()
+    return Mp4Clip(start(camera.id, label, "mp4"), muxerFormat(format), camera.record.limitMb, onKept)
 }
 
 /** Wraps the frames in an MP4 file without converting them. */
@@ -230,6 +238,7 @@ private class Mp4Clip(
     private val pending: SavedFiles.Pending,
     format: MediaFormat,
     private val limitMb: Int,
+    private val onKept: (SavedFile?) -> Unit,
 ) : ClipWriter {
     private val muxer = MediaMuxer(pending.part.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     private val track: Int
@@ -261,7 +270,7 @@ private class Mp4Clip(
     }
 
     override fun finish() {
-        try {
+        val kept = try {
             failure?.let { throw it }
             muxer.stop()
             pending.keep(limitMb)
@@ -271,6 +280,7 @@ private class Mp4Clip(
         } finally {
             muxer.release()
         }
+        onKept(kept)
     }
 }
 

@@ -56,6 +56,8 @@ private fun App() {
     var cameras by remember { mutableStateOf(store.load()) }
     var screen by rememberSaveable { mutableStateOf(Screen.LIST) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Whether the page on screen was opened from the full-screen view. */
+    var fromLive by rememberSaveable { mutableStateOf(false) }
     // What Find cameras picked, to fill in the Add camera page.
     var foundHost by rememberSaveable { mutableStateOf("") }
     var foundName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -79,9 +81,23 @@ private fun App() {
     fun saveClips(camera: Camera) = update(cameras.map { if (it.id == camera.id) it.savingDetections() else it })
 
     fun open(target: Screen, camera: Camera?) {
+        fromLive = target != Screen.LIST && (fromLive || screen == Screen.LIVE)
         selectedId = camera?.id
         screen = target
     }
+
+    /** Back to the full-screen view if that is where the page was opened, else to the list. */
+    fun back() {
+        val live = selected.takeIf { fromLive && screen != Screen.LIVE }
+        open(Screen.LIST, null)
+        if (live != null) open(Screen.LIVE, live)
+    }
+
+    fun detect(camera: Camera, on: Boolean) =
+        update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
+
+    fun background(camera: Camera, on: Boolean) =
+        update(cameras.map { if (it.id == camera.id) it.withBackground(on) else it })
 
     // Also brings background recording back after it was stopped from its notification.
     LifecycleStartEffect(Unit) {
@@ -89,7 +105,7 @@ private fun App() {
         onStopOrDispose { }
     }
 
-    BackHandler(enabled = screen != Screen.LIST) { open(Screen.LIST, null) }
+    BackHandler(enabled = screen != Screen.LIST) { back() }
 
     when {
         screen == Screen.EDIT -> CameraEditScreen(
@@ -103,26 +119,29 @@ private fun App() {
                     if (selected == null) cameras + camera
                     else cameras.map { if (it.id == camera.id) camera else it },
                 )
-                open(Screen.LIST, null)
+                back()
             },
             onDelete = {
                 update(cameras.filterNot { it.id == selectedId })
                 open(Screen.LIST, null)
             },
-            onCancel = { open(Screen.LIST, null) },
+            onCancel = ::back,
         )
 
         screen == Screen.LIVE && selected != null -> LiveViewScreen(
             camera = selected,
             onBack = { open(Screen.LIST, null) },
-            onRecordings = { open(Screen.RECORDINGS, selected) },
+            onEdit = { open(Screen.EDIT, it) },
+            onRecordings = { open(Screen.RECORDINGS, it) },
+            onDetect = ::detect,
+            onBackground = ::background,
         )
 
         screen == Screen.RECORDINGS && selected != null -> RecordingsScreen(
             camera = selected,
             onEdit = { open(Screen.EDIT, it) },
             onSaveClips = ::saveClips,
-            onBack = { open(Screen.LIST, null) },
+            onBack = ::back,
         )
 
         screen == Screen.SAVED -> SavedScreen(
@@ -165,12 +184,8 @@ private fun App() {
             onView = { open(Screen.LIVE, it) },
             onEdit = { open(Screen.EDIT, it) },
             onRecordings = { open(Screen.RECORDINGS, it) },
-            onDetect = { camera, on ->
-                update(cameras.map { if (it.id == camera.id) it.copy(detect = on) else it })
-            },
-            onBackground = { camera, on ->
-                update(cameras.map { if (it.id == camera.id) it.withBackground(on) else it })
-            },
+            onDetect = ::detect,
+            onBackground = ::background,
             onReorder = ::update,
         )
     }

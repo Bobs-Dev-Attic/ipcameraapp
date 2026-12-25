@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.20.0 - 2026-12-25
+
+- The full-screen view has a Record button, a Save screenshot button and the camera's menu. Recordings and screenshots go to the Recordings page and the Gallery
+- Turning detection on or off in the full-screen view now changes the camera's setting
+- Going back from Recordings or Edit returns to the full-screen view if it was opened there
+
 ## 0.19.0 - 2026-12-25
 
 - Battery saver: "Only at set times" runs detection with the app closed between two times each day
