@@ -60,6 +60,9 @@ class ClipBuffer(
         frames.forEach { opened.write(it, it.timeUs - baseUs) }
     }
 
+    /** Ends the running clip before its time. */
+    fun stop() = finish()
+
     /** Ends the running clip and forgets everything, for example when the stream changes. */
     fun reset() {
         finish()

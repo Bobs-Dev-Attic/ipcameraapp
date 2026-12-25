@@ -1,5 +1,11 @@
 package com.bobsdevattic.ipcamera
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
@@ -23,12 +29,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
+private val RecordColor = Color(0xFFFF5252)
+
 @Composable
-fun LiveViewScreen(camera: Camera, onBack: () -> Unit, onRecordings: () -> Unit) {
+fun LiveViewScreen(
+    camera: Camera,
+    onBack: () -> Unit,
+    onEdit: (Camera) -> Unit,
+    onRecordings: (Camera) -> Unit,
+    onDetect: (Camera, Boolean) -> Unit,
+    onBackground: (Camera, Boolean) -> Unit,
+) {
     var stream by rememberSaveable { mutableStateOf(camera.liveStream) }
     var muted by rememberSaveable { mutableStateOf(!camera.soundOn) }
 
-    var detect by rememberSaveable { mutableStateOf(camera.detect) }
+    val capture = remember { LiveCapture() }
+    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onBackground)
 
     KeepScreenOn()
 
@@ -46,7 +62,8 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit, onRecordings: () -> Unit)
                 translationY = zoom.y
             },
             muted = muted,
-            detect = detect,
+            detect = camera.detect,
+            capture = capture,
         )
         // Gestures go on a layer of their own, above the player view and below the buttons.
         Box(
@@ -106,16 +123,39 @@ fun LiveViewScreen(camera: Camera, onBack: () -> Unit, onRecordings: () -> Unit)
                 ) { stream = if (hd) StreamType.SUB else StreamType.MAIN }
             }
             IconAction(
-                R.drawable.ic_center_focus_strong,
-                if (detect) "Turn object detection off" else "Turn object detection on",
-                tint = if (detect) DetectColor else Color.White,
-            ) { detect = !detect }
-            IconAction(
                 if (muted) R.drawable.ic_volume_off else R.drawable.ic_volume_up,
                 if (muted) "Turn sound on" else "Turn sound off",
                 tint = Color.White,
             ) { muted = !muted }
-            IconAction(R.drawable.ic_video_library, "Recordings", tint = Color.White, onClick = onRecordings)
+            IconAction(R.drawable.ic_photo_camera, "Save screenshot", tint = Color.White) { capture.screenshot() }
+            IconAction(
+                if (capture.recording) R.drawable.ic_stop else R.drawable.ic_fiber_manual_record,
+                if (capture.recording) "Stop recording" else "Record",
+                tint = RecordColor,
+            ) { capture.toggleRecording() }
+            MoreMenu("Menu for ${camera.name}", actions(camera, true), tint = Color.White)
+        }
+        if (capture.recording) RecordingTime(Modifier.align(Alignment.TopCenter))
+    }
+}
+
+/** Counts from when it appears, below the row of buttons. */
+@Composable
+private fun RecordingTime(modifier: Modifier) {
+    var seconds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            seconds++
         }
     }
+    Text(
+        "● REC %d:%02d".format(seconds / 60, seconds % 60),
+        color = RecordColor,
+        modifier = modifier
+            .safeDrawingPadding()
+            .padding(top = 56.dp)
+            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }

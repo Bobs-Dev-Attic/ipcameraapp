@@ -1,0 +1,98 @@
+package com.bobsdevattic.ipcamera
+
+import android.Manifest
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+
+/**
+ * What can be done with one camera, for its menu. Object detection is only offered where the
+ * video is shown.
+ */
+@Composable
+fun rememberCameraActions(
+    onEdit: (Camera) -> Unit,
+    onRecordings: (Camera) -> Unit,
+    onDetect: (Camera, Boolean) -> Unit,
+    onBackground: (Camera, Boolean) -> Unit,
+): (camera: Camera, showsVideo: Boolean) -> List<MenuAction> {
+    val context = LocalContext.current
+    // Without this permission it still runs, but its notification is hidden.
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val background = { camera: Camera, on: Boolean ->
+        onBackground(camera, on)
+        if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val saves = camera.withBackground(true).record.mode.label.lowercase()
+        val said = if (on) "Detects and saves a $saves with the app closed" else "Detection with the app closed is off"
+        Toast.makeText(context, "${camera.name}: $said", Toast.LENGTH_LONG).show()
+    }
+    return { camera, showsVideo ->
+        listOfNotNull(
+            MenuAction(
+                R.drawable.ic_center_focus_strong,
+                if (camera.detect) "Turn object detection off" else "Turn object detection on",
+                if (camera.detect) DetectColor else null,
+            ) { onDetect(camera, !camera.detect) }.takeIf { showsVideo },
+            MenuAction(
+                R.drawable.ic_smartphone,
+                if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",
+                if (camera.watched) DetectColor else null,
+            ) { background(camera, !camera.watched) },
+            MenuAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) },
+            MenuAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) },
+        )
+    }
+}
+
+class MenuAction(
+    @param:DrawableRes val icon: Int,
+    val label: String,
+    val tint: Color? = null,
+    val onClick: () -> Unit,
+)
+
+/** Three dots that open a menu. */
+@Composable
+fun MoreMenu(label: String, actions: List<MenuAction>, modifier: Modifier = Modifier, tint: Color? = null) {
+    Box(modifier) {
+        var open by remember { mutableStateOf(false) }
+        IconAction(R.drawable.ic_more, label, tint = tint) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            actions.forEach { action ->
+                DropdownMenuItem(
+                    text = { Text(action.label) },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(action.icon),
+                            contentDescription = null,
+                            tint = action.tint ?: LocalContentColor.current,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        action.onClick()
+                    },
+                )
+            }
+        }
+    }
+}
