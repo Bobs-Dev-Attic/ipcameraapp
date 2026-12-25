@@ -21,6 +21,8 @@ import androidx.media3.common.util.UnstableApi
 class CameraWatcher(
     private val context: Context,
     val camera: Camera,
+    /** Look for objects only while something moves. */
+    val onlyMotion: Boolean,
     private val onChange: (state: String, recorder: RecorderStatus) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -52,6 +54,8 @@ class CameraWatcher(
     // Used only on the frames thread.
     private var detector: Detector? = null
     private var nextLook = 0L
+    private val motion = MotionGate()
+    private var movedAt = 0L
 
     @Volatile
     private var detectionFailed = false
@@ -169,6 +173,7 @@ class CameraWatcher(
         if (detectionFailed || now < nextLook) return
         nextLook = now + 1_000L / camera.detectRate.coerceAtMost(BACKGROUND_DETECT_RATE)
         try {
+            if (onlyMotion && !moving(source, now)) return
             val active = detector ?: Detector(context, camera.detectModel).also { detector = it }
             val size = active.model.inputSize
             val wanted = camera.detectGroups.flatMap { it.names }.toSet()
@@ -179,6 +184,16 @@ class CameraWatcher(
         } catch (_: OutOfMemoryError) {
             // Skip this picture. There may be room for the next one.
         }
+    }
+
+    /** Stays true for a few seconds after a movement, for what stops in view. */
+    private fun moving(source: FrameReader, now: Long): Boolean {
+        val small = source.bitmap(MotionGate.WIDTH, MotionGate.HEIGHT, flipHorizontal = false, flipVertical = false)
+        val pixels = IntArray(MotionGate.WIDTH * MotionGate.HEIGHT)
+        small.getPixels(pixels, 0, MotionGate.WIDTH, 0, 0, MotionGate.WIDTH, MotionGate.HEIGHT)
+        small.recycle()
+        if (motion.moved(pixels)) movedAt = now
+        return now - movedAt < MOTION_HOLD_MS
     }
 
     private fun fail(e: Exception) {
@@ -193,6 +208,7 @@ class CameraWatcher(
     companion object {
         const val WATCHING = "watching"
         private const val BACKGROUND_DETECT_RATE = 2
+        private const val MOTION_HOLD_MS = 5_000L
         private const val FIRST_RETRY_MS = 3_000L
         private const val LAST_RETRY_MS = 60_000L
         private const val CHECK_MS = 15_000L
