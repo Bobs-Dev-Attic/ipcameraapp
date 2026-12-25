@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.16.0 - 2026-12-25
+
+- On the Cameras page, each camera's buttons are now in one menu behind three dots, in every layout. The video-only layouts have it in a corner of the picture
+
 ## 0.15.0 - 2026-12-25
 
 - Saved clips have Play, Rewind 5 seconds and Next frame buttons, and a position slider
