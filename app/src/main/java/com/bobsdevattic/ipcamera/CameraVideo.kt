@@ -42,6 +42,9 @@ import kotlinx.coroutines.delay
 
 private const val RETRY_DELAY_MS = 3_000L
 
+/** How long to wait for video. The player itself waits forever if a slow camera misses its time limit. */
+private const val NO_VIDEO_MS = 25_000L
+
 /**
  * Plays one camera's live stream, reconnecting after failures. A [preview] has no sound and does
  * not retry a refused login.
@@ -142,6 +145,12 @@ fun CameraVideo(
                 delay(1_000)
             }
         }
+    }
+
+    LaunchedEffect(player, buffering) {
+        if (player == null || !buffering) return@LaunchedEffect
+        delay(NO_VIDEO_MS)
+        error = "No video arrives from the camera."
     }
 
     // Keep retrying after a failure, for example when Wi-Fi drops or the camera reboots.

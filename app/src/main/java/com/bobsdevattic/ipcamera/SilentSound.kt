@@ -23,6 +23,7 @@ class SilentSound(
     private val buffer = DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_NORMAL)
     private var readUs = Long.MIN_VALUE
     private var ended = false
+    private var sampleRate = 0
 
     override fun getName() = "SilentSound"
 
@@ -35,12 +36,16 @@ class SilentSound(
             holder.clear()
             buffer.clear()
             when (readSource(holder, buffer, 0)) {
-                C.RESULT_FORMAT_READ -> holder.format?.let(onFormat)
+                C.RESULT_FORMAT_READ -> holder.format?.let {
+                    sampleRate = it.sampleRate
+                    onFormat(it)
+                }
                 C.RESULT_BUFFER_READ -> {
                     if (buffer.isEndOfStream) {
                         ended = true
                         return
                     }
+                    buffer.timeUs = withoutWrap(buffer.timeUs, positionUs, sampleRate)
                     readUs = buffer.timeUs
                     buffer.flip()
                     onBuffer(buffer)
@@ -64,4 +69,14 @@ class SilentSound(
         /** About as far as the video decoder reads ahead. */
         const val AHEAD_US = 500_000L
     }
+}
+
+/**
+ * Cameras count time in 32 bits. If the first sound is slightly older than the start the camera
+ * announced, the player takes it for one that is a whole round of that counter later.
+ */
+fun withoutWrap(timeUs: Long, positionUs: Long, sampleRate: Int): Long {
+    if (sampleRate <= 0) return timeUs
+    val roundUs = (1L shl 32) * 1_000_000 / sampleRate
+    return if (timeUs - positionUs > roundUs / 2) timeUs - roundUs else timeUs
 }

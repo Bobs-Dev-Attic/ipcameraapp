@@ -7,6 +7,7 @@ fixes the last one.
 
 - Clips saved by object detection have sound, if the camera sends it, also with the app closed
 - A switch for this in each camera's detection settings, on by default
+- Fixed: the view kept loading forever if a camera was slow to start. It now connects again
 
 ## 0.22.0 - 2026-12-25
 
