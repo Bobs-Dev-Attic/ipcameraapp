@@ -40,15 +40,11 @@ class Updater(private val context: Context) {
         }
 
     suspend fun checkOnLaunch() {
-        if (!checked && token.isNotEmpty()) check()
+        if (!checked) check()
     }
 
     suspend fun check() {
         val key = token
-        if (key.isEmpty()) {
-            status = "Enter a GitHub token to check for updates."
-            return
-        }
         needsInstallPermission = false
         status = "Checking for updates…"
         try {
@@ -94,7 +90,7 @@ class Updater(private val context: Context) {
             connection.connectTimeout = 15_000
             connection.readTimeout = 30_000
             connection.setRequestProperty("Accept", accept)
-            if (target.protocol == "https" && target.host == "api.github.com") {
+            if (key.isNotEmpty() && target.protocol == "https" && target.host == "api.github.com") {
                 connection.setRequestProperty("Authorization", "Bearer $key")
             }
             when (val code = connection.responseCode) {
@@ -105,8 +101,9 @@ class Updater(private val context: Context) {
                     target = URL(target, location)
                     connection.disconnect()
                 }
-                401 -> throw IOException("GitHub rejected the token.")
-                404 -> throw IOException("No release found, or the token cannot read the repository.")
+                401 -> throw IOException("GitHub rejected the token. Clear it, because it is not needed.")
+                403, 429 -> throw IOException("GitHub is limiting requests. Try again in an hour.")
+                404 -> throw IOException("No release found.")
                 else -> throw IOException("GitHub answered HTTP $code.")
             }
         }
@@ -134,7 +131,7 @@ class Updater(private val context: Context) {
                     }
                     session.fsync(out)
                 }
-                status = "Installing update…"
+                status = "Installing update. The app closes when it is done, so open it again."
                 // The installer fills in the result extras, so the intent has to be mutable.
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0

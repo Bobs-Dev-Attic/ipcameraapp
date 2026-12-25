@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.14.3 - 2026-12-25
+
+- Fixes the crash on phones such as the Galaxy S25 Edge while detections are being saved. The app read video pictures in a way those phones do not allow
+- Fixes a crash when a camera sends an unexpected message while a recording plays
+- The last crash report stays in the menu, so it can still be shared later
+- App updates work without a GitHub token, and say that the app closes to install
+- Auto-detect and object detection show unexpected errors instead of crashing
+
 ## 0.14.2 - 2026-12-25
 
 - The name of a new camera starts out blank. Left blank, the camera is named after its type, or by the name it gave when it was found

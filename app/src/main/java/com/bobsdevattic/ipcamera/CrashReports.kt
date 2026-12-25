@@ -26,6 +26,7 @@ object CrashReports {
     private val FIRST_LOOK_MS = TimeUnit.DAYS.toMillis(2)
 
     private fun file(context: Context) = File(context.filesDir, "crash.txt")
+    private fun lastFile(context: Context) = File(context.filesDir, "last-crash.txt")
     private fun prefs(context: Context) = context.getSharedPreferences("crashes", Context.MODE_PRIVATE)
 
     /** Writes the cause of a crash to a file, then lets Android end the app as usual. */
@@ -52,7 +53,12 @@ object CrashReports {
         (listOf(about) + exits + listOfNotNull(cause)).joinToString("\n\n").take(MAX_LENGTH)
     }.getOrNull()
 
-    fun dismiss(context: Context) {
+    /** The report that was dismissed last, in case it is still wanted. */
+    fun last(context: Context): String? =
+        runCatching { lastFile(context).takeIf { it.exists() }?.readText() }.getOrNull()
+
+    fun dismiss(context: Context, report: String) {
+        runCatching { lastFile(context).writeText(report) }
         prefs(context).edit().putLong(SEEN, System.currentTimeMillis()).apply()
         file(context).delete()
     }

@@ -58,7 +58,14 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
             val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(10_000).setReadTimeoutMs(30_000)
             ProgressiveMediaSource.Factory(DefaultDataSource.Factory(context, http)).createMediaSource(item)
         }
-        val exo = ExoPlayer.Builder(context).build()
+        var ended = false
+        val thread = PlaybackThread {
+            if (!ended) {
+                buffering = false
+                error = "The camera sent something unexpected, so playback stopped."
+            }
+        }.apply { start() }
+        val exo = ExoPlayer.Builder(context).setPlaybackLooper(thread.looper).build()
         exo.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
@@ -80,7 +87,9 @@ fun RecordingPlayer(camera: Camera, recording: Recording, title: String, onClose
         onStopOrDispose {
             position = exo.currentPosition
             player = null
+            ended = true
             exo.release()
+            thread.quitSafely()
         }
     }
 

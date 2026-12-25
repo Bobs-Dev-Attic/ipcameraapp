@@ -47,14 +47,13 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
         }
         Text(versionLabel)
         Text(
-            "Use a fine-grained GitHub token limited to ${BuildConfig.UPDATE_REPO}, " +
-                "with read-only Contents access.",
+            "Updates come from github.com/${BuildConfig.UPDATE_REPO} and are also checked for when the app opens.",
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedTextField(
             value = token,
             onValueChange = { token = it },
-            label = { Text("GitHub token") },
+            label = { Text("GitHub token (not needed, leave blank)") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
@@ -66,7 +65,7 @@ fun UpdateScreen(updater: Updater, onBack: () -> Unit) {
                 updater.token = token
                 scope.launch { updater.check() }
             },
-        ) { IconLabel(R.drawable.ic_system_update, "Save and check for updates") }
+        ) { IconLabel(R.drawable.ic_system_update, "Check for updates") }
         updater.status?.let { Text(it) }
         if (updater.needsInstallPermission) {
             Button(onClick = {
