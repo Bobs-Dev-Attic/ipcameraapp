@@ -2,10 +2,6 @@ package com.bobsdevattic.ipcamera
 
 import androidx.media3.common.C
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.ImageFormat
-import android.media.Image
-import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -14,6 +10,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 
 /**
@@ -37,7 +34,11 @@ class CameraWatcher(
         changed()
     }
     private var player: LivePlayer? = null
-    private var reader: ImageReader? = null
+    private var reader: FrameReader? = null
+
+    /** The size of the camera's pictures. */
+    @Volatile
+    private var pictureSize = VideoSize(1920, 1080)
     private var variant = Connections.variant(camera)
     private var failures = 0
 
@@ -98,7 +99,12 @@ class CameraWatcher(
             override fun onTracksChanged(tracks: Tracks) {
                 val video = tracks.groups.firstOrNull { it.isSelected && it.type == C.TRACK_TYPE_VIDEO }
                     ?.getTrackFormat(0) ?: return
-                if (reader == null) created.setVideoSurface(openReader(video.width, video.height).surface)
+                if (video.width > 0 && video.height > 0) pictureSize = VideoSize(video.width, video.height)
+                if (reader == null) created.setVideoSurface(openReader().surface)
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) pictureSize = videoSize
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -122,10 +128,8 @@ class CameraWatcher(
     private fun disconnect() {
         player?.release()
         player = null
-        val old = reader ?: return
+        reader?.close()
         reader = null
-        // Closed where its images are used, so that none is in use.
-        frames.post { old.close() }
     }
 
     private fun retry() {
@@ -152,28 +156,13 @@ class CameraWatcher(
         main.postDelayed(::checkAlive, CHECK_MS)
     }
 
-    private fun openReader(width: Int, height: Int): ImageReader {
-        val created = ImageReader.newInstance(
-            width.takeIf { it > 0 } ?: 1920,
-            height.takeIf { it > 0 } ?: 1080,
-            ImageFormat.YUV_420_888,
-            4,
-        )
-        created.setOnImageAvailableListener({ source ->
-            try {
-                source.acquireLatestImage()?.use(::look)
-            } catch (e: RuntimeException) {
-                // Some decoders hand out pictures in a form of their own that cannot be read.
-                lastFrame = SystemClock.elapsedRealtime()
-                fail(e)
-            }
-        }, frames)
-        reader = created
-        return created
-    }
+    private fun openReader(): FrameReader = FrameReader(frames, ::look) {
+        lastFrame = SystemClock.elapsedRealtime()
+        fail(it)
+    }.also { reader = it }
 
     /** Runs for every frame, so that the decoder always gets its buffers back. */
-    private fun look(image: Image) {
+    private fun look(source: FrameReader) {
         if (stopped) return
         val now = SystemClock.elapsedRealtime()
         lastFrame = now
@@ -182,10 +171,9 @@ class CameraWatcher(
         try {
             val active = detector ?: Detector(context, camera.detectModel).also { detector = it }
             val size = active.model.inputSize
-            val picture = image.toYuv()
             val wanted = camera.detectGroups.flatMap { it.names }.toSet()
-            val objects = active.detect(bitmap(picture, size, size), camera.detectThreshold, camera.detectMax, wanted)
-            recorder.onDetected(objects) { bitmap(picture, picture.width, picture.height) }
+            val objects = active.detect(bitmap(source, size, size), camera.detectThreshold, camera.detectMax, wanted)
+            recorder.onDetected(objects) { pictureSize.let { bitmap(source, it.width, it.height) } }
         } catch (e: Exception) {
             fail(e)
         } catch (_: OutOfMemoryError) {
@@ -199,11 +187,8 @@ class CameraWatcher(
         main.post { set("detection failed: ${e.message ?: e.javaClass.simpleName}") }
     }
 
-    private fun bitmap(picture: YuvImage, width: Int, height: Int): Bitmap {
-        val pixels = IntArray(width * height)
-        picture.toArgb(pixels, width, height, camera.flipHorizontal, camera.flipVertical)
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    }
+    private fun bitmap(source: FrameReader, width: Int, height: Int) =
+        source.bitmap(width, height, camera.flipHorizontal, camera.flipVertical)
 
     companion object {
         const val WATCHING = "watching"
@@ -213,10 +198,4 @@ class CameraWatcher(
         private const val CHECK_MS = 15_000L
         private const val SILENCE_MS = 30_000L
     }
-}
-
-private fun Image.toYuv(): YuvImage {
-    val (y, u, v) = planes.map { Plane(it.buffer, it.rowStride, it.pixelStride) }
-    val crop = cropRect
-    return YuvImage(y, u, v, crop.left, crop.top, crop.width(), crop.height())
 }
