@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.23.0 - 2026-12-25
+
+- Clips saved by object detection have sound, if the camera sends it, also with the app closed
+- A switch for this in each camera's detection settings, on by default
+- Fixed: the view kept loading forever if a camera was slow to start. It now connects again
+
 ## 0.22.0 - 2026-12-25
 
 - Cameras that can pan, tilt or zoom get a Move camera button in full screen, with arrows and zoom buttons to hold

@@ -85,6 +85,27 @@ class ClipBufferTest {
     }
 
     @Test
+    fun knowsWhetherSoundStillArrives() {
+        val buffer = buffer(before = 0, length = 10, wait = 0)
+        // A new key frame has just come in, and its sound is late.
+        buffer.play(0, 20)
+        buffer.addSound(Frame(ByteArray(1), 1_800_000L, true))
+        buffer.play(20, 21)
+        assertTrue(buffer.hasSound)
+        buffer.play(21, 80)
+        assertFalse(buffer.hasSound)
+    }
+
+    @Test
+    fun soundEndsWithTheClip() {
+        val buffer = buffer(before = 0, length = 1, wait = 0)
+        buffer.play(0, 1)
+        buffer.trigger("person")
+        for (tenth in 0 until 30) buffer.addSound(Frame(ByteArray(1), tenth * 100_000L, true))
+        assertEquals((0L..9L).toList(), clips.single().sound)
+    }
+
+    @Test
     fun ignoresDetectionsDuringAClipAndTheWaitAfterIt() {
         val buffer = buffer(before = 0, length = 10, wait = 30)
         buffer.play(0, 50)

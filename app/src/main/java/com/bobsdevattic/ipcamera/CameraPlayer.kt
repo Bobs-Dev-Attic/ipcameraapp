@@ -95,6 +95,16 @@ class LivePlayer(val exo: ExoPlayer, private val thread: PlaybackThread) {
     }
 }
 
+/** What a player does with the camera's sound. */
+enum class Sound {
+    /** Leaves it out of the stream. */
+    NONE,
+
+    /** Only hands it to recorders. */
+    RECORDED,
+    PLAYED,
+}
+
 /** Makes a player for a camera's live stream, ready to be prepared. */
 @OptIn(UnstableApi::class)
 fun cameraPlayer(
@@ -103,18 +113,18 @@ fun cameraPlayer(
     stream: StreamType,
     variant: Int,
     tap: StreamTap,
-    sound: Boolean,
+    sound: Sound,
     onFailure: () -> Unit,
 ): LivePlayer {
     val loadControl = DefaultLoadControl.Builder()
         .setBufferDurationsMs(camera.bufferMs, camera.bufferMs * 4, camera.bufferMs / 2, camera.bufferMs)
         .build()
     val thread = PlaybackThread(onFailure).apply { start() }
-    val player = ExoPlayer.Builder(context, tap.renderers(context))
+    val player = ExoPlayer.Builder(context, tap.renderers(context, silent = sound != Sound.PLAYED))
         .setLoadControl(loadControl)
         .setPlaybackLooper(thread.looper)
         .build()
-    if (!sound) {
+    if (sound == Sound.NONE) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
             .build()

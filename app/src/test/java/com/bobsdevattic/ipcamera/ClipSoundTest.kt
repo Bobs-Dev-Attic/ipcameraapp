@@ -5,6 +5,15 @@ import org.junit.Test
 
 class ClipSoundTest {
     @Test
+    fun bringsBackSoundFromAWholeRoundLater() {
+        val start = 1_000_000_000_000L
+        // 373 ticks at 8 kHz before the start, as it was seen with a test server.
+        assertEquals(start - 46_625, withoutWrap(start - 46_625 + 536_870_912_000, start, 8_000))
+        assertEquals(start + 400_000, withoutWrap(start + 400_000, start, 8_000))
+        assertEquals(start - 400_000, withoutWrap(start - 400_000, start, 8_000))
+    }
+
+    @Test
     fun decodesMuLaw() {
         // Silence, the loudest values, and the quietest step, from the G.711 tables.
         assertEquals(

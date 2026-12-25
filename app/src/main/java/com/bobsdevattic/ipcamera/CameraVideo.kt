@@ -42,6 +42,9 @@ import kotlinx.coroutines.delay
 
 private const val RETRY_DELAY_MS = 3_000L
 
+/** How long to wait for video. The player itself waits forever if a slow camera misses its time limit. */
+private const val NO_VIDEO_MS = 25_000L
+
 /**
  * Plays one camera's live stream, reconnecting after failures. A [preview] has no sound and does
  * not retry a refused login.
@@ -66,6 +69,11 @@ fun CameraVideo(
     val context = LocalContext.current
     val connection = camera.connection
     val tap = remember { StreamTap() }
+    val sound = when {
+        !preview -> Sound.PLAYED
+        camera.savesSound -> Sound.RECORDED
+        else -> Sound.NONE
+    }
     var attempt by remember { mutableIntStateOf(0) }
     var variant by remember(connection) { mutableIntStateOf(Connections.variant(camera)) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -74,7 +82,7 @@ fun CameraVideo(
     var rejected by remember { mutableStateOf(false) }
 
     // The player only exists while this is visible, so the camera is not streamed in the background.
-    LifecycleStartEffect(connection, stream, attempt) {
+    LifecycleStartEffect(connection, stream, sound, attempt) {
         // Clear the last failure so that the same one happening again schedules another retry.
         error = null
         rejected = false
@@ -84,7 +92,7 @@ fun CameraVideo(
             rejected = true
             error = "Login rejected. Edit the camera."
         } else {
-            val opened = cameraPlayer(context, camera, stream, variant, tap, sound = !preview) {
+            val opened = cameraPlayer(context, camera, stream, variant, tap, sound) {
                 // Not after this player has been replaced.
                 if (live != null) {
                     buffering = false
@@ -137,6 +145,12 @@ fun CameraVideo(
                 delay(1_000)
             }
         }
+    }
+
+    LaunchedEffect(player, buffering) {
+        if (player == null || !buffering) return@LaunchedEffect
+        delay(NO_VIDEO_MS)
+        error = "No video arrives from the camera."
     }
 
     // Keep retrying after a failure, for example when Wi-Fi drops or the camera reboots.

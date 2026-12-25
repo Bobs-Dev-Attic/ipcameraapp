@@ -28,6 +28,7 @@ class ClipBuffer(
 
     /** Sound from the same time as [frames]. */
     private val sound = ArrayDeque<Frame>()
+    private var lastSoundUs: Long? = null
     private var writer: ClipWriter? = null
     private var baseUs = 0L
     private var endUs = 0L
@@ -39,18 +40,23 @@ class ClipBuffer(
     /** Whether there is video that a clip could start with. */
     val ready: Boolean get() = frames.isNotEmpty()
 
-    /** Whether there is sound that a clip could start with. */
-    val hasSound: Boolean get() = sound.isNotEmpty()
+    /** Whether the camera is sending sound. */
+    val hasSound: Boolean
+        get() {
+            val heard = lastSoundUs ?: return false
+            return heard > (lastUs ?: return true) - 5 * SECOND
+        }
 
     /** Sound may arrive earlier or later than the video of the same time. */
     fun addSound(frame: Frame) {
         sound.addLast(frame)
+        lastSoundUs = frame.timeUs
         if (sound.size > MAX_SOUND) sound.removeFirst()
         if (writer != null) writeSound(frame)
     }
 
     private fun writeSound(frame: Frame) {
-        if (frame.timeUs >= baseUs) writer?.writeSound(frame, frame.timeUs - baseUs)
+        if (frame.timeUs in baseUs until endUs) writer?.writeSound(frame, frame.timeUs - baseUs)
     }
 
     fun add(frame: Frame) {
@@ -89,6 +95,7 @@ class ClipBuffer(
         finish()
         frames.clear()
         sound.clear()
+        lastSoundUs = null
         bytes = 0
         lastUs = null
         resumeUs = Long.MIN_VALUE

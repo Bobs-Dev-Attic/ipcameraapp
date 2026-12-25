@@ -81,6 +81,7 @@ class CameraStore(context: Context) {
                             .put("mode", it.record.mode.name)
                             .put("groups", names(it.record.groups))
                             .put("hd", it.record.hd)
+                            .put("sound", it.record.sound)
                             .put("background", it.record.background)
                             .put("before", it.record.before)
                             .put("length", it.record.length)
@@ -108,6 +109,7 @@ private fun record(json: JSONObject): RecordSettings {
         mode = RecordMode.entries.find { it.name == json.optString("mode") } ?: default.mode,
         groups = groups(json.optString("groups")),
         hd = json.optBoolean("hd", default.hd),
+        sound = json.optBoolean("sound", default.sound),
         background = json.optBoolean("background", default.background),
         before = json.optInt("before", default.before),
         length = json.optInt("length", default.length),
