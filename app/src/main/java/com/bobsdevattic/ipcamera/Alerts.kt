@@ -16,13 +16,6 @@ import androidx.core.content.ContextCompat
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/** Whether a camera's detections send an alert to this phone. */
-data class AlertSettings(
-    val on: Boolean = false,
-    /** Seconds before the camera's next alert. */
-    val wait: Int = 60,
-)
-
 /** When no camera sends alerts. What is detected is still saved. */
 data class QuietHours(
     val on: Boolean = false,
@@ -57,19 +50,26 @@ data class QuietHours(
 }
 
 /** What to show after a tap on an alert: the clip or photo from [time], or the live view if that is null. */
-data class AlertTarget(val cameraId: String, val time: LocalDateTime?) {
-    fun putInto(intent: Intent): Intent = intent.putExtra(CAMERA, cameraId).putExtra(TIME, time?.toString())
+data class AlertTarget(
+    val cameraId: String,
+    val time: LocalDateTime?,
+    /** The number of the PC's event, if the alert is from there. */
+    val event: Long? = null,
+) {
+    fun putInto(intent: Intent): Intent =
+        intent.putExtra(CAMERA, cameraId).putExtra(TIME, time?.toString()).putExtra(EVENT, event ?: -1L)
 
     companion object {
         private const val CAMERA = "alertCamera"
         private const val TIME = "alertTime"
+        private const val EVENT = "alertEvent"
 
         fun from(intent: Intent): AlertTarget? {
             // Android repeats the last intent when the app is opened from the list of recent apps.
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
             val camera = intent.getStringExtra(CAMERA) ?: return null
             val time = intent.getStringExtra(TIME)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-            return AlertTarget(camera, time)
+            return AlertTarget(camera, time, intent.getLongExtra(EVENT, -1).takeIf { it >= 0 })
         }
     }
 }
@@ -111,7 +111,11 @@ object Alerts {
     }
 
     /** [what] is what was detected, such as `person, car`. */
-    fun send(context: Context, camera: Camera, what: String, picture: Bitmap) {
+    fun send(context: Context, camera: Camera, what: String, picture: Bitmap) =
+        show(context, camera.id, "${camera.name}: $what", picture, AlertTarget(camera.id, LocalDateTime.now()))
+
+    /** Shows an alert that opens [target]. */
+    fun show(context: Context, cameraId: String, title: String, picture: Bitmap?, target: AlertTarget) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -122,25 +126,26 @@ object Alerts {
             NotificationChannel(CHANNEL, "Detection alerts", NotificationManager.IMPORTANCE_HIGH),
         )
         val slot = synchronized(this) { count++ % KEPT }
-        val small = if (picture.width <= PICTURE_WIDTH) {
-            picture
-        } else {
-            Bitmap.createScaledBitmap(picture, PICTURE_WIDTH, PICTURE_WIDTH * picture.height / picture.width, true)
+        val small = picture?.let {
+            if (it.width <= PICTURE_WIDTH) it
+            else Bitmap.createScaledBitmap(it, PICTURE_WIDTH, PICTURE_WIDTH * it.height / it.width, true)
         }
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notifications)
-            .setContentTitle("${camera.name}: $what")
+            .setContentTitle(title)
             .setLargeIcon(small)
-            .setStyle(NotificationCompat.BigPictureStyle().bigPicture(small).bigLargeIcon(null as Bitmap?))
+            .apply {
+                if (small != null) setStyle(NotificationCompat.BigPictureStyle().bigPicture(small).bigLargeIcon(null as Bitmap?))
+            }
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setAutoCancel(true)
             // Otherwise Android folds them into one, without their pictures.
-            .setGroup("${camera.id} $slot")
-            .setContentIntent(open(context, AlertTarget(camera.id, LocalDateTime.now()), "$slot"))
-            .addAction(R.drawable.ic_play_arrow, "Live view", open(context, AlertTarget(camera.id, null), "$slot live"))
+            .setGroup("$cameraId $slot")
+            .setContentIntent(open(context, target, "$slot"))
+            .addAction(R.drawable.ic_play_arrow, "Live view", open(context, AlertTarget(cameraId, null), "$slot live"))
             .build()
-        NotificationManagerCompat.from(context).notify(camera.id, slot, notification)
+        NotificationManagerCompat.from(context).notify(cameraId, slot, notification)
     }
 
     /** [key] tells the camera's alerts apart, as Android would otherwise give them all the newest one's target. */

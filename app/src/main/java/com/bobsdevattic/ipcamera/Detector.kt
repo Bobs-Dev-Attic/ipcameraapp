@@ -58,3 +58,10 @@ class Detector(context: Context, val model: DetectModel) : Closeable {
 
     private fun buffer(size: Int): ByteBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
 }
+
+/** Looks for what [camera] is set to find. The limit is for each part, so that a busy street cannot hide the driveway. */
+fun Detector.look(frame: Bitmap, camera: Camera): Found {
+    val wanted = camera.detectGroups.flatMap { it.names }.toSet()
+    val limit = if (camera.zone.isEverything) camera.detectMax else MAX_FOUND
+    return camera.sorted(detect(frame, camera.detectThreshold, limit, wanted))
+}

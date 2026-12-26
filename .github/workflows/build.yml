@@ -23,10 +23,64 @@ jobs:
             echo "::error::CHANGELOG.md has no entry for version $version."
             exit 1
           fi
-      - run: ./gradlew testDebugUnitTest assembleDebug
+      - run: ./gradlew testDebugUnitTest assembleDebug :server:test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: .\gradlew :server:test :server:program :server:unpackFfmpeg
+      - name: Build the installer
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          server\windows\build.ps1
+      - name: Install it
+        run: |
+          $setup = Start-Process server\build\IPCameraServer-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup ended with $($setup.ExitCode)" }
+          server\windows\check.ps1
+      - name: Record and detect
+        run: |
+          server\windows\test-stream.ps1 "$env:RUNNER_TEMP\stream"
+          $env:IPCAMERA_LIVE = '127.0.0.1:8654/test'
+          .\gradlew :server:test --tests '*LiveCheck*'
+          if ($LASTEXITCODE -ne 0) { throw 'LiveCheck failed' }
+          $app = "$env:ProgramFiles\IP Camera Server"
+          $java = Get-Process java | Where-Object { $_.Path -like "$app\*" }
+          $used = $java.Modules.FileName | Where-Object { $_ -match 'onnxruntime|msvcp140|vcruntime140' }
+          $used
+          if (-not $used -or ($used | Where-Object { $_ -notlike "$app\*" })) { throw 'A library is missing from the installer' }
+      - name: Update and uninstall it
+        run: |
+          $before = (Get-FileHash "$env:ProgramData\IPCameraServer\identity.p12").Hash
+          Start-Process server\build\IPCameraServer-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          server\windows\check.ps1
+          if ((Get-FileHash "$env:ProgramData\IPCameraServer\identity.p12").Hash -ne $before) { throw 'Phones would have to connect again' }
+          Start-Process "$env:ProgramFiles\IP Camera Server\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Get-Service IPCameraServer -ErrorAction SilentlyContinue) { throw 'The service is still there' }
+          if (Get-NetFirewallRule -DisplayName 'IP Camera Server' -ErrorAction SilentlyContinue) { throw 'The firewall rule is still there' }
+          if (Get-Process java -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:ProgramFiles\IP Camera Server\*" }) { throw 'It still runs' }
+          if (-not (Test-Path "$env:ProgramData\IPCameraServer\identity.p12")) { throw 'The data is gone' }
+      - name: Logs
+        if: failure()
+        run: |
+          Get-Content setup.log -Tail 60 -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:ProgramData\IPCameraServer\logs" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name; Get-Content $_.FullName -Tail 60 }
+          Get-Content "$env:RUNNER_TEMP\stream\*.log" -Tail 30 -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: server/build/IPCameraServer-Setup.exe
+          if-no-files-found: error
 
   release:
-    needs: test
+    needs: [test, windows]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -50,11 +104,14 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           KEYSTORE_FILE="$RUNNER_TEMP/release.jks" ./gradlew assembleRelease -PversionCode=${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk ipcamera.apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^versionName=//p' version.properties)
           awk -v heading="## $version " 'index($0, heading) == 1 { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
-          gh release create "build-${{ github.run_number }}" ipcamera.apk --target "$GITHUB_SHA" \
+          gh release create "build-${{ github.run_number }}" ipcamera.apk IPCameraServer-Setup.exe --target "$GITHUB_SHA" \
             --title "v$version (build ${{ github.run_number }})" --notes-file notes.md

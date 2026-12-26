@@ -14,6 +14,7 @@ class CameraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReports.install(this)
+        Pc.load(this)
     }
 }
 

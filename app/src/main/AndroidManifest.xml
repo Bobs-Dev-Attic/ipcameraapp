@@ -40,6 +40,10 @@
             android:name=".WatchService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <service
+            android:name=".PcAlertService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <receiver
             android:name=".RestartReceiver"
             android:exported="false">

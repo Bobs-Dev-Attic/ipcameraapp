@@ -1,0 +1,317 @@
+package com.bobsdevattic.ipcamera.server
+
+import com.bobsdevattic.ipcamera.AlertSettings
+import com.bobsdevattic.ipcamera.Camera
+import com.bobsdevattic.ipcamera.CrossingWay
+import com.bobsdevattic.ipcamera.NotPaired
+import com.bobsdevattic.ipcamera.Pairing
+import com.bobsdevattic.ipcamera.ServerClient
+import com.bobsdevattic.ipcamera.ServerEvent
+import com.bobsdevattic.ipcamera.ServerSegment
+import com.bobsdevattic.ipcamera.StreamType
+import com.bobsdevattic.ipcamera.TripWire
+import com.bobsdevattic.ipcamera.WrongServer
+import com.bobsdevattic.ipcamera.Zone
+import com.bobsdevattic.ipcamera.cameraFrom
+import com.bobsdevattic.ipcamera.toJson
+import com.bobsdevattic.ipcamera.together
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.time.Instant
+import kotlin.concurrent.thread
+
+class ServerTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val closing = mutableListOf<AutoCloseable>()
+
+    /** Pretends to be configured without starting any recording: the address answers nothing. */
+    private val camera = Camera(id = "front-1", name = "Front", host = "127.0.0.1", port = 9, password = "p:w/d%")
+    private lateinit var config: Config
+    private lateinit var engine: Engine
+
+    private fun start(): Web {
+        config = Config(folder.root.resolve("config.json"), folder.root.resolve("recordings"))
+        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), eyes).also { closing.add(it) }
+        engine.start()
+        return Web(config, engine, Identity.load(folder.root.resolve("identity.p12"))).also {
+            closing.add(0, it)
+            it.start()
+        }
+    }
+
+    @After
+    fun close() = closing.forEach { it.close() }
+
+    private fun page(method: String, path: String, host: String? = null, header: Boolean = true): Pair<Int, String> {
+        val connection = URI("http://127.0.0.1:${Web.PAGE_PORT}$path").toURL().openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        if (host != null) connection.setRequestProperty("Host", host)
+        if (header) connection.setRequestProperty("X-IP-Camera", "1")
+        val status = connection.responseCode
+        return status to (if (status < 400) connection.inputStream else connection.errorStream).use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun code(): String {
+        page("POST", "/pairing")
+        return JSONObject(page("GET", "/setup").second).getString("code")
+    }
+
+    private fun addEvent(time: Long, alert: Boolean = true) = checkNotNull(engine.library).addEvent(byteArrayOf(1, 2, 3)) {
+        ServerEvent(it, camera.id, camera.name, time, "person", "person", alert)
+    }
+
+    @Test
+    fun `a phone pairs, hands over a camera and gets news`() {
+        start()
+        val link = ServerClient.pair("127.0.0.1", code().lowercase().replace("-", " "), "Galaxy")
+        val client = ServerClient(link)
+        client.put(camera)
+        assertEquals(listOf("Front"), client.state().cameras.map { it.name })
+        assertEquals(camera, Config(folder.root.resolve("config.json"), folder.root).cameras.single())
+        assertNull(client.state().problem)
+
+        val (last, none) = client.news(-1, 0)
+        assertEquals(emptyList<ServerEvent>(), none)
+        thread {
+            Thread.sleep(300)
+            addEvent(1_000)
+        }
+        val (next, news) = client.news(last, 20)
+        assertEquals("person", news.single().message)
+        assertEquals(news.single().id, next)
+        assertArrayEquals(byteArrayOf(1, 2, 3), client.photo(next))
+        assertEquals(news, client.events(camera.id, 0, 2_000))
+        assertEquals(emptyList<ServerEvent>(), client.events("other", 0, 2_000))
+        client.deleteEvent(next)
+        assertThrows(IOException::class.java) { client.event(next) }
+
+        client.removeCamera(camera.id)
+        assertEquals(0, client.state().cameras.size)
+        client.unpair()
+        assertThrows(NotPaired::class.java) { client.state() }
+    }
+
+    @Test
+    fun `a wrong or used code lets nobody in`() {
+        start()
+        val code = code()
+        assertThrows(IOException::class.java) { ServerClient.pair("127.0.0.1", "AAAA-AAAA-AAAA", "x") }
+        ServerClient.pair("127.0.0.1", code, "first")
+        assertThrows(IOException::class.java) { ServerClient.pair("127.0.0.1", code, "second") }
+        assertEquals(listOf("first"), config.phones.map { it.name })
+    }
+
+    @Test
+    fun `a phone notices another server at the same address`() {
+        start()
+        val link = ServerClient.pair("127.0.0.1", code(), "x")
+        assertThrows(WrongServer::class.java) { ServerClient(link.copy(fingerprint = "00".repeat(32))).state() }
+        assertThrows(NotPaired::class.java) { ServerClient(link.copy(token = "guess")).state() }
+    }
+
+    @Test
+    fun `someone in between does not get in`() {
+        val desk = PairingDesk()
+        val code = desk.open()
+        // The phone would prove that it saw the other certificate.
+        assertNull(desk.check(Pairing.proof(code, Pairing.PHONE, "other", "x"), "ours", "x"))
+        assertNotNull(desk.check(Pairing.proof(code, Pairing.PHONE, "ours", "x"), "ours", "x"))
+    }
+
+    @Test
+    fun `codes run out`() {
+        var now = 0L
+        val desk = PairingDesk { now }
+        val code = desk.open()
+        now = 11 * 60_000L
+        assertNull(desk.check(Pairing.proof(code, Pairing.PHONE, "f", "x"), "f", "x"))
+        val next = desk.open()
+        repeat(5) { assertNull(desk.check("wrong", "f", "x")) }
+        assertNull(desk.check(Pairing.proof(next, Pairing.PHONE, "f", "x"), "f", "x"))
+    }
+
+    @Test
+    fun `other websites cannot use the page`() {
+        start()
+        assertEquals(200, page("GET", "/").first)
+        assertEquals(403, page("POST", "/pairing", header = false).first)
+        assertEquals(400, page("PUT", "/storage").first)
+        // Java's own client does not send another host, so this checks with a plain socket.
+        java.net.Socket("127.0.0.1", Web.PAGE_PORT).use {
+            it.getOutputStream().write("GET /setup HTTP/1.1\r\nHost: evil.example:8780\r\nConnection: close\r\n\r\n".toByteArray())
+            assertTrue("403" in it.getInputStream().bufferedReader().readLine())
+        }
+    }
+
+    @Test
+    fun `the page never shows camera passwords`() {
+        start()
+        ServerClient(ServerClient.pair("127.0.0.1", code(), "x")).put(camera)
+        for (path in listOf("/state", "/setup", "/events")) assertFalse(camera.password in page("GET", path).second)
+    }
+
+    @Test
+    fun `cameras cannot leave their folder`() {
+        start()
+        val client = ServerClient(ServerClient.pair("127.0.0.1", code(), "x"))
+        assertThrows(IOException::class.java) { client.put(camera.copy(id = "../../x")) }
+        assertThrows(IOException::class.java) { client.segments("..", 0, 1) }
+    }
+
+    companion object {
+        private val eyes by lazy { Eyes(2) }
+    }
+}
+
+class LibraryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val moov = byteArrayOf(0, 0, 0, 8) + "ftyp".toByteArray() + byteArrayOf(0, 0, 0, 8) + "moov".toByteArray()
+
+    private fun segment(library: Library, start: Long, seconds: Int, bytes: Int = 16) {
+        val file = File(library.folder("a"), Library.nameFor(Instant.ofEpochMilli(start)))
+        file.writeBytes(moov + ByteArray(bytes - 16))
+        file.setLastModified(start + seconds * 1_000L)
+        library.add("a", file)
+    }
+
+    private fun event(library: Library, time: Long) =
+        library.addEvent(ByteArray(10)) { ServerEvent(it, "a", "A", time, "car", "car", alert = false) }
+
+    @Test
+    fun `finds what covers a time, also after a restart`() {
+        val library = Library(folder.root)
+        val start = 1_800_000_000_000
+        repeat(3) { segment(library, start + it * 60_000L, 60) }
+        for (one in listOf(library, Library(folder.root))) {
+            assertEquals(3, one.segments("a", 0, Long.MAX_VALUE).size)
+            assertEquals(
+                listOf(ServerSegment(start + 60_000, start + 120_000), ServerSegment(start + 120_000, start + 180_000)),
+                one.segments("a", start + 100_000, start + 130_000),
+            )
+            assertNotNull(one.file("a", start))
+        }
+    }
+
+    @Test
+    fun `drops a last file that was cut off`() {
+        val library = Library(folder.root)
+        segment(library, 1_800_000_000_000, 60)
+        val broken = File(library.folder("a"), Library.nameFor(Instant.ofEpochMilli(1_800_000_060_000)))
+        broken.writeBytes(byteArrayOf(0, 0, 0, 8) + "ftyp".toByteArray() + byteArrayOf(0, 0, 1, 8) + "mdat".toByteArray() + ByteArray(30))
+        assertEquals(1, Library(folder.root).segments("a", 0, Long.MAX_VALUE).size)
+        assertFalse(broken.exists())
+    }
+
+    @Test
+    fun `deletes the oldest recordings before detections`() {
+        val library = Library(folder.root)
+        val start = 1_800_000_000_000
+        repeat(5) { segment(library, start + it * 60_000L, 60, bytes = 100) }
+        val event = event(library, start)
+        library.prune(limit = 250, minFree = 0)
+        assertEquals(listOf(start + 180_000, start + 240_000), library.segments("a", 0, Long.MAX_VALUE).map { it.start })
+        assertNotNull(library.event(event.id))
+        library.prune(limit = 0, minFree = 0)
+        assertEquals(0L, library.usedBytes)
+        assertNull(library.event(event.id))
+    }
+
+    @Test
+    fun `deletes what is only kept for clips`() {
+        val library = Library(folder.root)
+        val start = 1_800_000_000_000
+        repeat(3) { segment(library, start + it * 60_000L, 60) }
+        library.prune(limit = 1_000, minFree = 0, stale = start + 120_001)
+        assertEquals(1, library.segments("a", 0, Long.MAX_VALUE).size)
+    }
+
+    @Test
+    fun `event numbers go up even if all events were deleted`() {
+        val first = event(Library(folder.root), 1)
+        val library = Library(folder.root)
+        assertEquals(listOf(first), library.events(null, 0, 10))
+        library.deleteEvent(first.id)
+        assertTrue(event(library, 2).id > first.id)
+        assertEquals(1, Library(folder.root).events(null, 0, 10).size)
+    }
+}
+
+class PiecesTest {
+    @Test
+    fun `motion does not hold back the person that follows`() {
+        val pace = Pace()
+        val camera = Camera(id = "a", name = "", host = "", alerts = AlertSettings(on = true, wait = 60))
+        assertEquals(true, pace.take(camera, onlyMotion = true, now = 100_000))
+        assertNull(pace.take(camera, onlyMotion = true, now = 110_000))
+        assertEquals(true, pace.take(camera, onlyMotion = false, now = 111_000))
+        assertNull(pace.take(camera, onlyMotion = false, now = 120_000))
+        // The clip is over, but it is too early for another alert.
+        assertEquals(false, pace.take(camera, onlyMotion = false, now = 162_000))
+        assertNull(pace.take(camera, onlyMotion = true, now = 165_000))
+        assertEquals(true, pace.take(camera, onlyMotion = false, now = 172_000))
+    }
+
+    @Test
+    fun `cameras survive being sent`() {
+        val camera = Camera(
+            name = "Ünï", host = "10.0.0.2", password = "ä;:,\"", detect = true, zone = Zone(setOf(1, 5)),
+            wires = listOf(TripWire(0.1f, 0.2f, 0.3f, 0.4f, CrossingWay.BACK)),
+        )
+        assertEquals(camera, cameraFrom(JSONObject(camera.toJson().toString())))
+        assertEquals("cam/realmonitor?channel=1&subtype=1", camera.streamPath(StreamType.SUB))
+    }
+
+    @Test
+    fun `reads ranges`() {
+        assertEquals(0L..99L, Web.parseRange("bytes=0-99", 1000))
+        assertEquals(900L..999L, Web.parseRange("bytes=900-", 1000))
+        assertEquals(990L..999L, Web.parseRange("bytes=-10", 1000))
+        assertEquals(5L..999L, Web.parseRange("bytes=5-5000", 1000))
+        assertTrue(checkNotNull(Web.parseRange("bytes=1000-", 1000)).isEmpty())
+        assertNull(Web.parseRange(null, 1000))
+        assertNull(Web.parseRange("bytes=0-1,5-6", 1000))
+    }
+
+    @Test
+    fun `puts files together by the hour`() {
+        val hour = 3_600_000L
+        val list = listOf(
+            ServerSegment(hour - 120_000, hour - 60_000), ServerSegment(hour - 60_000, hour),
+            ServerSegment(hour, hour + 60_000), ServerSegment(hour + 60_500, hour + 120_000), ServerSegment(hour + 300_000, hour + 360_000),
+        )
+        assertEquals(listOf(2, 2, 1), together(list, hour).map { it.size })
+    }
+
+    @Test
+    fun `keeps logins out of the log`() {
+        assertEquals("failed (address) x", redact("failed rtsp://admin:secret@10.0.0.1/live x"))
+    }
+
+    @Test
+    fun `turns pictures`() {
+        val image = BufferedImage(4, 2, BufferedImage.TYPE_3BYTE_BGR).apply { setRGB(0, 0, Color.RED.rgb) }
+        val camera = Camera(name = "", host = "", flipHorizontal = true, flipVertical = true)
+        val turned = Picture(image).drawn(4, 2, camera)
+        assertEquals(Color.RED.rgb, turned.getRGB(3, 1))
+        assertEquals(Color.RED.rgb, Picture(image).drawn(4, 2).getRGB(0, 0))
+    }
+}

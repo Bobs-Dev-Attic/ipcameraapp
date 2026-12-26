@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "ipcameraapp"
-include(":app")
+include(":app", ":shared", ":server")

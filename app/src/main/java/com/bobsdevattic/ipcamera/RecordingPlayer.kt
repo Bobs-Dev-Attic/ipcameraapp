@@ -34,6 +34,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 
@@ -48,6 +49,8 @@ fun RecordingPlayer(
     recording: Recording,
     title: String,
     onClose: () -> Unit,
+    /** Where to read it, if not from the camera. */
+    from: (() -> MediaSource)? = null,
     controls: (@Composable (player: Player, modifier: Modifier) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -61,8 +64,10 @@ fun RecordingPlayer(
     LifecycleStartEffect(recording, choice) {
         error = null
         buffering = true
-        val item = MediaItem.fromUri(recording.urls[choice])
-        val source = if (recording.urls[choice].startsWith("rtsp")) {
+        val item = MediaItem.fromUri(recording.urls.getOrElse(choice) { "" })
+        val source = if (from != null) {
+            from()
+        } else if (recording.urls[choice].startsWith("rtsp")) {
             RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(15_000).createMediaSource(item)
         } else {
             // The camera can take a while to prepare a file.
@@ -86,6 +91,7 @@ fun RecordingPlayer(
                 buffering = false
                 if (choice < recording.urls.lastIndex) choice++
                 // Only the code is shown, because the full message can hold the address and login.
+                else if (from != null) error = "This recording could not be played (${playbackError.errorCodeName})."
                 else error = "This recording could not be played. There may be nothing recorded at this time, or " +
                     "the camera may not allow playback. (${playbackError.errorCodeName})"
             }

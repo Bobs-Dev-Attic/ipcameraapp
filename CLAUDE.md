@@ -7,4 +7,4 @@ With every update to the app:
 
 # Checks
 
-    ./gradlew testDebugUnitTest assembleDebug lintDebug
+    ./gradlew testDebugUnitTest assembleDebug lintDebug :server:test

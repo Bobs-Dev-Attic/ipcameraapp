@@ -1,0 +1,23 @@
+IP Camera Server comes with these programs by others.
+
+FFmpeg
+Unchanged builds from https://github.com/bytedeco/javacpp-presets, as separate programs in the ffmpeg folder, which
+can be replaced. Source code: https://ffmpeg.org/releases/ and the build scripts at the address above.
+Licensed under the GNU Lesser General Public License, version 3: https://www.gnu.org/licenses/lgpl-3.0.html
+
+ONNX Runtime, by Microsoft
+https://github.com/microsoft/onnxruntime, MIT License
+
+EfficientDet-Lite2 object detection model trained on COCO, by Google (MediaPipe), converted to the ONNX format
+https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+Java runtime, by Eclipse Temurin
+https://adoptium.net, GNU General Public License, version 2, with the Classpath Exception. See runtime\legal.
+
+WinSW
+https://github.com/winsw/winsw, MIT License
+
+Kotlin standard library, by JetBrains: Apache License 2.0
+JSON-java: https://github.com/stleary/JSON-java, public domain
+Microsoft Visual C++ runtime files

@@ -1,6 +1,5 @@
 package com.bobsdevattic.ipcamera
 
-import android.graphics.Bitmap
 import kotlin.math.hypot
 
 /**
@@ -66,14 +65,7 @@ fun Camera.watches(seen: Detected): Boolean {
 data class Found(val counting: List<Detected>, val outside: List<Detected>)
 
 /** The most there can be in one picture, before the camera's own limit. */
-private const val MAX_FOUND = 50
-
-/** Looks for what [camera] is set to find. The limit is for each part, so that a busy street cannot hide the driveway. */
-fun Detector.look(frame: Bitmap, camera: Camera): Found {
-    val wanted = camera.detectGroups.flatMap { it.names }.toSet()
-    val limit = if (camera.zone.isEverything) camera.detectMax else MAX_FOUND
-    return camera.sorted(detect(frame, camera.detectThreshold, limit, wanted))
-}
+const val MAX_FOUND = 50
 
 /** Splits [objects], which start with the surest. */
 fun Camera.sorted(objects: List<Detected>): Found {

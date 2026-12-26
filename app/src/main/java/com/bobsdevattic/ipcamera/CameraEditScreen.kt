@@ -534,7 +534,6 @@ private fun SavingFields(draft: Camera, change: (RecordSettings) -> Unit) {
 @SuppressLint("BatteryLife") // Watching cameras with the screen off is what the exemption is for.
 @Composable
 private fun BackgroundFields(on: Boolean, onChange: (Boolean) -> Unit) {
-    val context = LocalContext.current
     // Without this permission it still runs, but its notification is hidden.
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     Toggle("Keep going when the app is closed", on) {
@@ -543,7 +542,13 @@ private fun BackgroundFields(on: Boolean, onChange: (Boolean) -> Unit) {
             askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    if (!on) return
+    if (on) UnrestrictedBattery()
+}
+
+/** Offers to let the app run when it is not on screen, if Android may stop it. */
+@Composable
+fun UnrestrictedBattery() {
+    val context = LocalContext.current
     var unrestricted by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
         unrestricted = context.getSystemService(PowerManager::class.java)

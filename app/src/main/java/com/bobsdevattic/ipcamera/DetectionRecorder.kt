@@ -184,9 +184,7 @@ class DetectionRecorder(
 ) : StreamTap.Listener {
     private val settings = camera.record
     private val files = SavedFiles(context.applicationContext)
-    private val wanted = settings.groups.flatMap { it.names }.toSet()
-    private val stillObjects = StillObjects()
-    private val lineWatch = if (camera.wires.isEmpty()) null else LineWatch(camera)
+    private val judge = Judge(camera)
     private val main = Handler(Looper.getMainLooper())
 
     /** Files are written here, so that a slow disk never holds up the video. */
@@ -221,17 +219,8 @@ class DetectionRecorder(
 
     /** Call with what was found in each frame, also if that is nothing. [picture] is the full frame, the right way up. */
     fun onDetected(found: Found, picture: () -> Bitmap?) {
-        // Also follows what is outside the zone, to know what moves when it comes in.
-        val objects = found.counting + found.outside
-        val now = SystemClock.elapsedRealtime()
-        val counting = when {
-            // What crosses a line moves, so there is no need to look for what stays still.
-            lineWatch != null -> lineWatch.crossed(objects, now)
-            settings.ignoreStill -> stillObjects.active(objects, now).filter(camera::watches)
-            else -> found.counting
-        }
-        val names = counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
-        if (names.isNotEmpty()) react(names, picture, names.joinToString() + if (lineWatch != null) " crossed a line" else "")
+        val names = judge.counting(found, SystemClock.elapsedRealtime())
+        if (names.isNotEmpty()) react(names, picture, judge.describe(names))
     }
 
     /** Call when enough of the picture changed. */
@@ -245,6 +234,8 @@ class DetectionRecorder(
 
     @Synchronized
     private fun react(names: List<String>, picture: () -> Bitmap?, message: String) {
+        // The PC does it, also while the app is open.
+        if (Pc.watches(camera.id)) return
         var taken: Bitmap? = null
         val once = { taken ?: picture().also { taken = it } }
         if (Alerts.isDue(context, camera)) {

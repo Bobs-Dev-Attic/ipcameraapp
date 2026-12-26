@@ -245,7 +245,7 @@ private fun SavingState(
             }
             IconAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) }
         }
-        if (!camera.records) {
+        if (!camera.records && !Pc.watches(camera.id)) {
             Button(onClick = { onSaveClips(camera) }) {
                 IconLabel(R.drawable.ic_smartphone, "Save detections on this phone")
             }
@@ -257,6 +257,7 @@ private fun SavingState(
 private fun savingState(camera: Camera): String {
     val what = if (camera.record.mode == RecordMode.PHOTO) "photos" else "video clips"
     return when {
+        Pc.watches(camera.id) -> "The PC saves this camera's detections. This list has what the phone saved"
         camera.record.mode == RecordMode.OFF -> "Not saving: \"Save on this phone\" is set to Nothing"
         !camera.records -> "Not saving: detection is off"
         !camera.record.background -> "Saves $what while the camera is on screen"
