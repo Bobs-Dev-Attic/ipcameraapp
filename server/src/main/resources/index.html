@@ -40,6 +40,11 @@ dialog video, dialog img { max-width: 100%; max-height: 75vh; display: block }
 label { display: flex; gap: 8px; align-items: center }
 form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent) }
 .fields { display: grid; gap: 12px } .fields label { display: grid; gap: 4px } [hidden] { display: none !important }
+#tabs { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 28px 0 24px; border-bottom: 1px solid var(--line) }
+#tabs button { background: none; color: var(--soft); border-radius: 8px 8px 0 0; padding: 10px 16px; border-bottom: 3px solid transparent; margin-bottom: -1px }
+#tabs button:hover { color: inherit; background: #1d1b22 } #tabs button[aria-selected=true] { color: var(--accent); border-color: var(--accent) }
+#tabs button.note::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 8px; vertical-align: middle }
+#tabs button.trouble::after { background: var(--bad) } section:focus { outline: none } section > h2:first-child { margin-top: 0 }
 </style>
 </head>
 <body>
@@ -50,7 +55,17 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 
 <div id="news" class="row" hidden><span id="newsText"></span><button id="install">Download and install</button></div>
 
-<h2>Cameras</h2>
+<div id="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" id="camerasTab" aria-controls="camerasPanel" aria-selected="true">Cameras</button>
+  <button role="tab" id="eventsTab" aria-controls="eventsPanel" aria-selected="false" tabindex="-1">Events</button>
+  <button role="tab" id="detectTab" aria-controls="detectPanel" aria-selected="false" tabindex="-1">Detection</button>
+  <button role="tab" id="phonesTab" aria-controls="phonesPanel" aria-selected="false" tabindex="-1">Phones</button>
+  <button role="tab" id="storageTab" aria-controls="storagePanel" aria-selected="false" tabindex="-1">Storage</button>
+  <button role="tab" id="emailTab" aria-controls="emailPanel" aria-selected="false" tabindex="-1">Email</button>
+  <button role="tab" id="updatesTab" aria-controls="updatesPanel" aria-selected="false" tabindex="-1">Updates</button>
+</div>
+
+<section id="camerasPanel" role="tabpanel" aria-labelledby="camerasTab" tabindex="-1">
 <div id="cameras"></div>
 <p id="addPart"><button id="add">Add a camera</button></p>
 <form id="camera" hidden>
@@ -80,16 +95,10 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
   <p id="cameraSaved" role="status"></p>
 </form>
 
-<h2>Phones</h2>
-<div id="phones"></div>
-<div id="pairing" hidden>
-  <p>In the app on your phone, open the menu and choose <b>Windows server</b>. Enter this address and code:</p>
-  <p id="addresses"></p>
-  <p id="code"></p>
-  <p class="soft" id="left"></p>
-</div>
-<p><button id="pair">Connect a phone</button></p>
+<p class="soft">Set Windows to never sleep (Settings, System, Power), because nothing is recorded while the PC sleeps.</p>
+</section>
 
+<section id="eventsPanel" role="tabpanel" aria-labelledby="eventsTab" tabindex="-1" hidden>
 <h2>Detections</h2>
 <div id="clips"></div>
 <p class="soft" id="none"></p>
@@ -108,7 +117,9 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 <p><button class="plain" id="deletePlates">Delete all plates</button></p>
 </div>
 
-<h2>Detection</h2>
+</section>
+
+<section id="detectPanel" role="tabpanel" aria-labelledby="detectTab" tabindex="-1" hidden>
 <form id="detection">
   <label>Objects <select id="objects">
     <option value="STANDARD">Standard, least work for the PC</option>
@@ -128,7 +139,23 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
   <p><button>Save</button> <span id="detectionSaved" role="status"></span></p>
 </form>
 
-<h2>Storage</h2>
+</section>
+
+<section id="phonesPanel" role="tabpanel" aria-labelledby="phonesTab" tabindex="-1" hidden>
+<p class="soft">A connected phone gets alerts from this PC, and can watch its recordings and detections in the app.</p>
+<div id="phones"></div>
+<div id="pairing" hidden>
+  <p>In the app on your phone, open the menu and choose <b>Windows server</b>. Enter this address and code:</p>
+  <p id="addresses"></p>
+  <p id="code"></p>
+  <p class="soft" id="left"></p>
+</div>
+<p><button id="pair">Connect a phone</button></p>
+
+</section>
+
+<section id="storagePanel" role="tabpanel" aria-labelledby="storageTab" tabindex="-1" hidden>
+<h2>On this PC</h2>
 <form id="storage">
   <p class="soft" id="used"></p>
   <label>Folder <input type="text" id="folder" style="flex:1" spellcheck="false"></label>
@@ -169,7 +196,9 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
   <p class="soft" id="cloudState"></p>
 </form>
 
-<h2>Email</h2>
+</section>
+
+<section id="emailPanel" role="tabpanel" aria-labelledby="emailTab" tabindex="-1" hidden>
 <form id="mail">
   <label><input type="checkbox" id="mailOn"> Send emails</label>
   <label>Provider <select id="provider">
@@ -199,7 +228,9 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
   <p class="bad" id="mailProblem" role="alert"></p>
 </form>
 
-<h2>Updates</h2>
+</section>
+
+<section id="updatesPanel" role="tabpanel" aria-labelledby="updatesTab" tabindex="-1" hidden>
 <p id="updateState"></p>
 <p id="updateNotes" class="soft" style="white-space:pre-line"></p>
 <p><button class="plain" id="check">Check for updates</button> <span id="checked" role="status"></span></p>
@@ -208,9 +239,9 @@ recorded. Settings, recordings and connected phones stay. If your antivirus prog
 Mode, it may have to be switched off for that long.</p>
 
 <h2>Good to know</h2>
-<p class="soft">Set Windows to never sleep (Settings, System, Power), because nothing is recorded while the PC sleeps.
-Anyone who can use this PC can open this page. Other computers cannot.
+<p class="soft">Anyone who can use this PC can open this page. Other computers cannot.
 New versions are on <a href="https://github.com/Bobs-Dev-Attic/ipcameraapp/releases/latest" style="color:var(--accent)">the release page</a>.</p>
+</section>
 </main>
 <dialog id="viewer"><p id="title"></p><div id="media"></div><p><button class="plain" id="close">Close</button></p></dialog>
 <script>
@@ -231,6 +262,33 @@ function make(tag, text, name) {
 }
 function row(...parts) { const div = make('div', '', 'row'); div.append(...parts); return div }
 const size = bytes => bytes < 1e9 ? Math.round(bytes / 1048576) + ' MB' : (bytes / 1073741824).toFixed(1) + ' GB'
+
+/* The tab is in the address, so that it stays after a reload and can be bookmarked. */
+const tabs = [...document.querySelectorAll('[role=tab]')]
+function showTab() {
+  const chosen = tabs.find(tab => tab.id === location.hash.slice(1) + 'Tab') || tabs[0]
+  for (const tab of tabs) {
+    const on = tab === chosen
+    tab.setAttribute('aria-selected', on); tab.tabIndex = on ? 0 : -1
+    $(tab.getAttribute('aria-controls')).hidden = !on
+  }
+}
+function goTo(tab) { history.replaceState(null, '', '#' + tab.id.slice(0, -3)); showTab() }
+for (const tab of tabs) tab.onclick = () => goTo(tab)
+$('tabs').onkeydown = event => {
+  const now = tabs.indexOf(document.activeElement), last = tabs.length - 1
+  const next = { ArrowRight: now === last ? 0 : now + 1, ArrowLeft: now === 0 ? last : now - 1, Home: 0, End: last }[event.key]
+  if (now < 0 || next === undefined) return
+  event.preventDefault(); goTo(tabs[next]); tabs[next].focus()
+}
+window.onhashchange = showTab
+showTab()
+/* A dot on a tab that has something to see, red if something is wrong. The words are for screen readers. */
+function mark(name, trouble, note) {
+  const tab = $(name + 'Tab')
+  tab.className = trouble ? 'trouble' : note ? 'note' : ''
+  tab.title = trouble ? 'Something is wrong here' : note || ''
+}
 
 let version = '', choices, filled = false, shown = '', shownLooks = ''
 async function refresh() {
@@ -253,6 +311,9 @@ async function refresh() {
     $('left').textContent = `Valid for another ${Math.ceil(setup.codeSeconds / 60)} min, for one phone.`
     $('pair').textContent = setup.code ? 'New code' : 'Connect a phone'
     $('used').textContent = `${size(state.usedBytes)} of ${size(state.limitBytes)} used`
+    mark('cameras', state.cameras.some(c => !c.recording)); mark('detect', setup.modelProblem)
+    mark('storage', setup.storageProblem || (setup.cloud.on && setup.cloudProblem)); mark('email', setup.mailProblem)
+    mark('updates', setup.updates.stage === 'failed', setup.updates.newer && 'A new version is available')
     showPace(setup.pictureMs, state.cameras.length)
     $('modelProblem').textContent = setup.modelProblem && `The chosen model is not in use: ${setup.modelProblem}`
     const looks = JSON.stringify(state.cameras.map(c => [c.id, c.name]))

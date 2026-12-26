@@ -3,6 +3,10 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.35.0 - 2026-12-26
+
+- Windows server: its page now has tabs: Cameras, Events, Detection, Phones, Storage, Email and Updates. A dot shows where something is wrong or new
+
 ## 0.34.0 - 2026-12-26
 
 - Windows server: add cameras on the PC's own page, without a phone. It can find them on your network, tries out the login and works out the type and streams
