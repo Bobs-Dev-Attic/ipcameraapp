@@ -100,8 +100,8 @@ fun CameraEditScreen(
     if (choosingZone && valid) {
         ZoneScreen(
             remember { complete() },
-            onDone = {
-                draft = draft.copy(zone = it)
+            onDone = { zone, wires ->
+                draft = draft.copy(zone = zone, wires = wires)
                 choosingZone = false
             },
             onCancel = { choosingZone = false },
@@ -332,7 +332,7 @@ private fun DetectTab(draft: Camera, onZone: (() -> Unit)?, onDraft: (Camera) ->
         "Previews check at most 2 frames per second. Detection runs on this phone. It uses more battery, especially with the accurate model.",
         style = MaterialTheme.typography.bodySmall,
     )
-    ZoneFields(draft.zone, onZone)
+    ZoneFields(draft.zone, draft.wires.size, onZone)
     MotionFields(draft.motion) { onDraft(draft.copy(motion = it)) }
     SoundFields(draft.sounds) { onDraft(draft.copy(sounds = it)) }
     RecordSettingsFields(draft, onDraft)
@@ -340,8 +340,8 @@ private fun DetectTab(draft: Camera, onZone: (() -> Unit)?, onDraft: (Camera) ->
 
 /** Where in the picture objects count. [onChoose] is null while there is no address to get a picture from. */
 @Composable
-private fun ZoneFields(zone: Zone, onChoose: (() -> Unit)?) {
-    Text("Detection zone", style = MaterialTheme.typography.titleMedium)
+private fun ZoneFields(zone: Zone, lines: Int, onChoose: (() -> Unit)?) {
+    Text("Detection zone and trip wires", style = MaterialTheme.typography.titleMedium)
     Text(
         when {
             zone.isEverything -> "Objects count in the whole picture. Leave out a street or sidewalk if it gives too many clips."
@@ -349,8 +349,9 @@ private fun ZoneFields(zone: Zone, onChoose: (() -> Unit)?) {
             else -> "${(zone.ignored.size * 100f / Zone.CELLS).roundToInt().coerceIn(1, 99)}% of the picture is ignored."
         },
     )
+    if (lines > 0) Text("Objects count only when they cross ${if (lines == 1) "the line" else "one of the $lines lines"}.")
     Button(enabled = onChoose != null, modifier = Modifier.fillMaxWidth(), onClick = { onChoose?.invoke() }) {
-        IconLabel(R.drawable.ic_edit, "Choose where objects count")
+        IconLabel(R.drawable.ic_edit, "Paint a zone or draw lines")
     }
 }
 

@@ -14,6 +14,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - Saving photos or video clips on the phone when something is detected, also with the app closed
 - Alerts with a photo, with quiet hours
 - Motion detection with adjustable size and strength
+- Trip wires, which count objects only when they cross a line, in either or one direction
 - Detection zones, painted over the picture, to leave out a street or sidewalk
 - Parked cars and other things that stay still do not save clip after clip
 - Browsing and playing recordings on the camera's memory card

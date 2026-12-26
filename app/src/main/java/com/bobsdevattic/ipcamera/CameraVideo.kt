@@ -181,7 +181,7 @@ fun CameraVideo(
     val recording = (detect || camera.sounds.active || camera.motion.on) && (camera.record.mode != RecordMode.OFF || camera.alerts.on) && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
-    LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.zone, camera.flipHorizontal, camera.flipVertical) {
+    LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.zone, camera.wires, camera.flipHorizontal, camera.flipVertical) {
         val active = if (recording) DetectionRecorder(context, camera, tap) { recorderStatus = it } else null
         recorder = active
         onStopOrDispose {
@@ -278,7 +278,7 @@ fun CameraVideo(
                 },
                 update = { it.player = player },
             )
-            if (detect) detections?.let { DetectionBoxes(it) }
+            if (detect) detections?.let { DetectionBoxes(it, camera.takeUnless { preview }) }
         }
         if (detect || camera.sounds.active || camera.motion.on) {
             // A problem is always shown, even with the count hidden.

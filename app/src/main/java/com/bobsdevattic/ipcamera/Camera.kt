@@ -45,6 +45,8 @@ data class Camera(
     val detectCount: CountPosition = CountPosition.TOP_LEFT,
     /** Where in the picture objects count. */
     val zone: Zone = Zone(),
+    /** If there are any, objects count only when they cross one. */
+    val wires: List<TripWire> = emptyList(),
     /** Sounds to recognise, apart from the objects in the picture. */
     val sounds: SoundSettings = SoundSettings(),
     val motion: MotionSettings = MotionSettings(),
