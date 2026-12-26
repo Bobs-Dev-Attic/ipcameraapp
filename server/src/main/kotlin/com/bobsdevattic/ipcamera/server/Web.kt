@@ -248,6 +248,7 @@ class Web(
         .put("choices", cameraDesk.choices())
         .put("updates", updates.toJson())
         .put("storage", config.storage.toJson())
+        .put("storageProblem", engine.shelves.problem ?: "")
         .put("cloud", config.cloud.toJson())
         .put("cloudConnected", rclone.connected)
         .put("cloudSignIn", rclone.signInState)
