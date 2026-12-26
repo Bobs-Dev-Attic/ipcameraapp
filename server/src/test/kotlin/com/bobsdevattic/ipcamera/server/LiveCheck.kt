@@ -4,7 +4,10 @@ import com.bobsdevattic.ipcamera.Camera
 import com.bobsdevattic.ipcamera.AlertSettings
 import com.bobsdevattic.ipcamera.MotionSettings
 import com.bobsdevattic.ipcamera.RecordSettings
+import com.bobsdevattic.ipcamera.Sensitivity
 import com.bobsdevattic.ipcamera.ServerClient
+import com.bobsdevattic.ipcamera.SoundGroup
+import com.bobsdevattic.ipcamera.SoundSettings
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,25 +41,51 @@ class LiveCheck {
         throw AssertionError("No $what. The server says: ${page("GET", "/state")}")
     }
 
-    @Test
-    fun `records, detects and makes clips`() {
-        assumeTrue(stream != null)
+    private fun pair(): ServerClient {
+        page("POST", "/pairing")
+        val code = JSONObject(page("GET", "/setup")).getString("code")
+        return ServerClient(ServerClient.pair("127.0.0.1", code, "Live check"))
+    }
+
+    private fun camera(id: String): Camera {
         val (address, path) = stream.split("/", limit = 2)
-        val camera = Camera(
-            id = "live-check",
+        return Camera(
+            id = id,
             name = "Live check",
             host = address.substringBefore(':'),
             port = address.substringAfter(':').toInt(),
             username = "",
             customPath = path,
-            detect = true,
-            motion = MotionSettings(on = true),
             alerts = AlertSettings(on = true),
             record = RecordSettings(length = 5),
         )
-        page("POST", "/pairing")
-        val code = JSONObject(page("GET", "/setup")).getString("code")
-        val client = ServerClient(ServerClient.pair("127.0.0.1", code, "Live check"))
+    }
+
+    /** The stream needs a car horn for this. */
+    @Test
+    fun `hears a sound`() {
+        assumeTrue(stream != null)
+        val camera = camera("live-sound").copy(detect = false, sounds = SoundSettings(true, mapOf(SoundGroup.HORNS to Sensitivity.MEDIUM)))
+        val client = pair()
+        val start = System.currentTimeMillis()
+        client.put(camera)
+        waitFor("listening", 60) { client.state().cameras.find { it.id == camera.id && it.recording && it.detecting } }
+        val event = client.news(start, 60).second.first { it.cameraId == camera.id }
+        println("Detected ${event.message}")
+        assertEquals("heard alarm", event.message)
+        assertTrue(event.alert)
+        // A photo of the camera, not the black one for when there is no video.
+        val photo = ImageIO.read(client.photo(event.id).inputStream())
+        assertTrue(photo.getRGB(photo.width / 2, 5) and 0xFF > 60)
+        client.removeCamera(camera.id)
+        client.unpair()
+    }
+
+    @Test
+    fun `records, detects and makes clips`() {
+        assumeTrue(stream != null)
+        val camera = camera("live-check").copy(detect = true, motion = MotionSettings(on = true))
+        val client = pair()
         val start = System.currentTimeMillis()
         client.put(camera)
         waitFor("recording", 40) { client.state().cameras.find { it.id == camera.id && it.recording && it.detecting } }

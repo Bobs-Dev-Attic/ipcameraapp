@@ -48,7 +48,7 @@ class ServerTest {
 
     private fun start(): Web {
         config = Config(folder.root.resolve("config.json"), folder.root.resolve("recordings"))
-        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), eyes).also { closing.add(it) }
+        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), eyes, ears).also { closing.add(it) }
         engine.start()
         return Web(config, engine, Identity.load(folder.root.resolve("identity.p12"))).also {
             closing.add(0, it)
@@ -177,6 +177,7 @@ class ServerTest {
 
     companion object {
         private val eyes by lazy { Eyes(2) }
+        private val ears by lazy { Ears() }
     }
 }
 

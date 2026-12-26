@@ -12,6 +12,10 @@ EfficientDet-Lite2 object detection model trained on COCO, by Google (MediaPipe)
 https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector
 Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
 
+YAMNet sound classification model trained on AudioSet, by Google (MediaPipe), converted to the ONNX format
+https://ai.google.dev/edge/mediapipe/solutions/audio/audio_classifier
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
 Java runtime, by Eclipse Temurin
 https://adoptium.net, GNU General Public License, version 2, with the Classpath Exception. See runtime\legal.
 

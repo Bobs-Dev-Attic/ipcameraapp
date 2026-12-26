@@ -5,7 +5,9 @@ import com.bobsdevattic.ipcamera.Judge
 import com.bobsdevattic.ipcamera.MotionSettings
 import com.bobsdevattic.ipcamera.MotionTrigger
 import com.bobsdevattic.ipcamera.ServerCamera
+import com.bobsdevattic.ipcamera.SoundWindow
 import com.bobsdevattic.ipcamera.StreamType
+import java.awt.image.BufferedImage
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -13,11 +15,12 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
-/** Records one camera and looks at its pictures, until [close]. It reconnects after failures. */
+/** Records one camera, looks at its pictures and listens to its sound, until [close]. It reconnects after failures. */
 class CameraWorker(
     val camera: Camera,
     private val ffmpeg: Ffmpeg,
     private val eyes: Eyes,
+    private val ears: Ears,
     private val library: Library,
     private val onDetected: (Camera, names: List<String>, message: String, Picture) -> Unit,
 ) : AutoCloseable {
@@ -33,12 +36,24 @@ class CameraWorker(
 
     @Volatile
     private var watchState = CONNECTING
+
+    @Volatile
+    private var listenState = CONNECTING
+
+    /** The newest picture and when it came, for the photo of a sound. */
+    @Volatile
+    private var seen: Pair<Picture, Long>? = null
+
+    /** Whether to ask for the sound without the video. */
+    private var soundAlone = true
+    private val watches = camera.detect || camera.motion.on
+    private val listens = camera.sounds.active
     private val processes = AtomicReference<List<Process>>(emptyList())
     private val threads = listOfNotNull(
         keepGoing("record", { recordState = it }) { first -> record(first) },
-        if (camera.detect || camera.motion.on) keepGoing("watch", { watchState = it }) { first -> watch(first) } else null,
+        if (watches || listens) keepGoing("watch", { watchState = it }) { first -> watch(first) } else null,
+        if (listens) keepGoing("listen", { listenState = it }) { first -> listen(first) } else null,
     )
-    private val watches get() = threads.size > 1
 
     val state: ServerCamera
         get() = ServerCamera(
@@ -47,11 +62,16 @@ class CameraWorker(
             when {
                 rejected -> "login rejected, edit the camera in the app"
                 recordState != WORKING -> recordState
-                watches && watchState != WORKING -> "recording, but detection is $watchState"
-                else -> "recording" + if (watches) " and detecting" else ""
+                else -> {
+                    val detects = watches && watchState == WORKING || listens && listenState == WORKING
+                    "recording" + (if (detects) " and detecting" else "") +
+                        (if (watches && watchState != WORKING) ", but video detection is $watchState" else "") +
+                        (if (listens && listenState != WORKING) ", sound detection: $listenState" else "")
+                }
             },
             recording = !rejected && recordState == WORKING,
-            detecting = !rejected && watches && watchState == WORKING,
+            detecting = !rejected && (watches || listens) && (!watches || watchState == WORKING) &&
+                (!listens || listenState == WORKING),
         )
 
     /** Runs [work] again and again. It gets the number of the path spelling to start with, and returns the one that worked. */
@@ -85,15 +105,15 @@ class CameraWorker(
         }
     }
 
-    private class WrongPath(val next: Int) : IOException("no such stream, trying another path")
+    private class WrongPath(val next: Int, message: String = "no such stream, trying another path") : IOException(message)
 
-    private class Stream(val url: String, val codec: String?, val spelling: Int)
+    private class Stream(val url: String, val codec: String?, val sound: Boolean, val spelling: Int)
 
     /** Finds out whether the camera has the stream before handing it to ffmpeg. */
     private fun open(stream: StreamType, spelling: Int): Stream {
         val answer = camera.ask(stream, spelling)
         when (answer.status) {
-            200 -> return Stream(camera.rtspUrl(stream, spelling), answer.codec, spelling)
+            200 -> return Stream(camera.rtspUrl(stream, spelling), answer.codec, answer.sound, spelling)
             401, 403 -> {
                 rejected = true
                 throw IOException("login rejected")
@@ -149,7 +169,7 @@ class CameraWorker(
         val (width, height) = ffmpeg.size(stream.url) ?: throw IOException("no video")
         val shownWidth = minOf(width, MOST_WIDTH) / 2 * 2
         val shownHeight = (height * shownWidth / width) / 2 * 2
-        val process = ffmpeg.pictures(stream.url, shownWidth, shownHeight, RATE, ::noteError)
+        val process = ffmpeg.pictures(stream.url, shownWidth, shownHeight, if (watches) RATE else 1, ::noteError)
         val latest = AtomicReference<Picture?>()
         val reader = thread(name = "pictures", isDaemon = true) {
             // Read at once even if the last ones are still being looked at, or the camera would have to wait.
@@ -178,6 +198,7 @@ class CameraWorker(
                 }
                 watchState = WORKING
                 seenAt = System.nanoTime()
+                seen = picture to seenAt
                 val now = seenAt / 1_000_000
                 if (motion != null && now >= nextMotion) {
                     nextMotion = now + MotionSettings.INTERVAL_MS - SLACK_MS
@@ -193,6 +214,53 @@ class CameraWorker(
         return stream.spelling
     }
 
+    private fun listen(first: Int): Int {
+        // Cameras lock the account after a few wrong logins, so one try has to be enough to find out.
+        while (recordState != WORKING) {
+            if (closed || rejected) return first
+            Thread.sleep(500)
+        }
+        // The recording's stream, unless only the other one has sound.
+        val kinds = if (camera.customPath.isBlank()) listOf(StreamType.MAIN, StreamType.SUB) else listOf(StreamType.MAIN)
+        val count = camera.spellings.size
+        val kind = first / count
+        val stream = open(kinds[kind % kinds.size], first)
+        if (!stream.sound) throw WrongPath((kind + 1) * count, "the camera sends no sound")
+        val process = ffmpeg.sound(stream.url, soundAlone, ::noteError)
+        val aliveAt = AtomicLong(System.nanoTime())
+        var any = false
+        val reader = thread(name = "sound", isDaemon = true) {
+            val window = SoundWindow(Ears.SIZE, Ears.RATE) { samples ->
+                val sounds = ears.listen(samples, camera.sounds).map { it.group.word }
+                if (sounds.isNotEmpty() && !closed) onDetected(camera, sounds, "heard ${sounds.joinToString()}", photo())
+            }
+            try {
+                val input = DataInputStream(process.inputStream)
+                val data = ByteArray(Ears.RATE / 5 * 2)
+                while (true) {
+                    input.readFully(data)
+                    any = true
+                    aliveAt.set(System.nanoTime())
+                    if (!closed) listenState = WORKING
+                    window.add(samples(data), Ears.RATE)
+                }
+            } catch (_: IOException) {
+                // The stream ended.
+            } catch (e: Exception) {
+                log("${camera.name}: listening failed", e)
+            }
+        }
+        run(process) {
+            while (reader.isAlive && !closed && System.nanoTime() - aliveAt.get() < SILENCE_NS) Thread.sleep(500)
+        }
+        if (!any) soundAlone = !soundAlone
+        return stream.spelling
+    }
+
+    /** What the camera shows now, or black if no video arrives. */
+    private fun photo(): Picture = seen?.takeIf { System.nanoTime() - it.second < FRESH_NS }?.first
+        ?: Picture(BufferedImage(640, 360, BufferedImage.TYPE_3BYTE_BGR))
+
     /** By name, which is by time. There can be tens of thousands of files. */
     private fun newest(folder: File): File? = folder.list()?.filter { it.endsWith(".mp4") }?.maxOrNull()?.let { File(folder, it) }
 
@@ -200,7 +268,8 @@ class CameraWorker(
 
     /** Notes a problem once, without the camera's address and login. */
     private fun noteError(line: String) {
-        val clean = redact(line)
+        // The number after the @ is another one each time.
+        val clean = redact(line).replace(Regex(" @ 0x[0-9a-f]+"), "")
         if (clean == lastError) return
         lastError = clean
         log("${camera.name}: $clean")
@@ -213,16 +282,22 @@ class CameraWorker(
         threads.forEach { it.join(10_000) }
     }
 
-    private companion object {
-        const val CONNECTING = "connecting"
-        const val WORKING = "working"
+    companion object {
+        /** Turns bytes, the lower one of each pair first, into samples from -1 to 1. */
+        fun samples(data: ByteArray) = FloatArray(data.size / 2) {
+            ((data[it * 2 + 1].toInt() shl 8) or (data[it * 2].toInt() and 0xFF)) / 32_768f
+        }
+
+        private const val CONNECTING = "connecting"
+        private const val WORKING = "working"
 
         /** Pictures looked at per second, at most. */
-        const val RATE = 4
+        private const val RATE = 4
 
         /** Pictures never come exactly on time. */
-        const val SLACK_MS = 100L
-        const val MOST_WIDTH = 960
-        const val SILENCE_NS = 40_000_000_000L
+        private const val SLACK_MS = 100L
+        private const val MOST_WIDTH = 960
+        private const val SILENCE_NS = 40_000_000_000L
+        private const val FRESH_NS = 10_000_000_000L
     }
 }

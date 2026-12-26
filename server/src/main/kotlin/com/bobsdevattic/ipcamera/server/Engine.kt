@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Runs a [CameraWorker] for each camera, makes clips of what they detect and keeps the disk from filling up. */
-class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val eyes: Eyes) : AutoCloseable {
+class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val eyes: Eyes, private val ears: Ears) : AutoCloseable {
     private class Pending(val event: ServerEvent, val from: Long, val to: Long)
 
     private val workers = LinkedHashMap<String, CameraWorker>()
@@ -63,7 +63,7 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
         stopped.values.toList().parallelStream().forEach { it.close() }
         if (shelf == null) return
         for ((id, camera) in wanted) {
-            if (id !in workers) workers[id] = CameraWorker(camera, ffmpeg, eyes, shelf, ::onDetected)
+            if (id !in workers) workers[id] = CameraWorker(camera, ffmpeg, eyes, ears, shelf, ::onDetected)
         }
     }
 

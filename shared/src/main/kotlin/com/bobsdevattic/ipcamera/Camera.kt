@@ -108,7 +108,7 @@ data class Camera(
 
     /** Handed over to the server on a PC, which detects something in any case. The phone can then rest. */
     fun onPc(): Camera = copy(
-        detect = detect || !motion.on,
+        detect = detect || !detectsOther,
         alerts = alerts.copy(on = true),
         record = record.copy(background = false),
     )
@@ -125,7 +125,6 @@ data class Camera(
             ptz = default.ptz,
             detectModel = default.detectModel,
             detectCount = default.detectCount,
-            sounds = default.sounds,
         )
     }
 

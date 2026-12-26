@@ -13,7 +13,7 @@ fun main(arguments: Array<String>) {
         data.mkdirs()
         val config = Config(File(data, "config.json"), File(data, "video"))
         val ffmpeg = Ffmpeg(File(System.getProperty("ipcamera.ffmpeg") ?: error("ipcamera.ffmpeg is not set")))
-        val engine = Engine(config, ffmpeg, Eyes())
+        val engine = Engine(config, ffmpeg, Eyes(), Ears())
         val web = Web(config, engine, Identity.load(File(data, "identity.p12")))
         Runtime.getRuntime().addShutdownHook(
             Thread {

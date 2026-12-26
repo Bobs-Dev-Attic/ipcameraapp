@@ -40,7 +40,7 @@ Enter the recorder's IP address and the camera's channel number instead.
 
 ## Windows server
 
-A Windows 11 PC that is always on can record the cameras and do the detection, so that the phone only gets the alerts.
+A Windows 11 PC that is always on can record the cameras and detect objects, motion and sounds, so that the phone only gets the alerts.
 
 1. On the PC, download `IPCameraServer-Setup.exe` from the
    [latest release](https://github.com/Bobs-Dev-Attic/ipcameraapp/releases/latest) and run it. It is not signed, so
