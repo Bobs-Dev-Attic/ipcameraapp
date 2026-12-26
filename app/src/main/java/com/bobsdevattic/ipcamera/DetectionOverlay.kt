@@ -110,8 +110,12 @@ fun DetectionBoxes(detections: Detections, lined: Camera? = null) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(color = Color.Black, fontSize = 12.sp)
     Canvas(Modifier.fillMaxSize()) {
-        val width = detections.picture.width.toFloat()
-        val height = detections.picture.height.toFloat()
+        val picture = detections.picture
+        if (picture.width == 0 || picture.height == 0) return@Canvas
+        // Fitted anew, because the phone may have been turned since.
+        val fit = minOf(size.width / picture.width, size.height / picture.height)
+        val width = picture.width * fit
+        val height = picture.height * fit
         val origin = Offset((size.width - width) / 2, (size.height - height) / 2)
         if (lined != null) translate(origin.x, origin.y) { drawWires(lined, lined.wires, Size(width, height), measurer) }
         fun draw(it: Detected, color: Color) {
@@ -122,7 +126,7 @@ fun DetectionBoxes(detections: Detections, lined: Camera? = null) {
                 Size((it.right - it.left) * width, (it.bottom - it.top) * height),
                 style = Stroke(2.dp.toPx()),
             )
-            val text = measurer.measure(" ${it.name} ${(it.score * 100).toInt()}% ", style.copy(background = color))
+            val text = measurer.measure(if (it.score > 0) " ${it.name} ${(it.score * 100).toInt()}% " else " ${it.name} ", style.copy(background = color))
             drawText(
                 text,
                 topLeft = Offset(

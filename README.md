@@ -18,6 +18,8 @@ Android app for watching IP cameras over the local network. The first supported 
 - Detection zones, painted over the picture, to leave out a street or sidewalk
 - Parked cars and other things that stay still do not save clip after clip
 - Browsing and playing recordings on the camera's memory card
+- Playing recordings on the PC, on the memory card and on the phone with a timeline, rewind, single pictures, speeds,
+  marked objects, and saving any part as a clip
 - Pan, tilt, zoom and saved positions for cameras with motors, by ONVIF or the Reolink and Dahua interfaces
 - Auto-detection of a camera's port, type and streams
 - Lorex, Dahua and Reolink cameras without choosing a type, and a custom RTSP path for other brands

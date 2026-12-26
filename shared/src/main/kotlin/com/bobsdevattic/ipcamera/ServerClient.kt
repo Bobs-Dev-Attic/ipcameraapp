@@ -214,6 +214,16 @@ class ServerClient(val link: ServerLink) {
         return List(array.length()) { array.getJSONArray(it).let { pair -> ServerSegment(pair.getLong(0), pair.getLong(1)) } }
     }
 
+    /** Where objects were, a line for each time. */
+    fun marks(cameraId: String, from: Long, to: Long): String = text("GET", "/recordings/$cameraId/marks?from=$from&to=$to")
+
+    /** Has a part of the recording made into one file, which can take minutes. Returns its number. */
+    fun export(cameraId: String, from: Long, to: Long, convert: Boolean): String {
+        val wanted = JSONObject().put("camera", cameraId).put("from", from).put("to", to).put("convert", convert)
+        val connection = open("POST", "/exports", wanted.toString(), readTimeoutMs = EXPORT_TIMEOUT_MS)
+        return JSONObject(connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).getString("id")
+    }
+
     fun photo(id: Long): ByteArray = open("GET", photoPath(id)).inputStream.use(InputStream::readBytes)
 
     /** The newest faces or plates. [text] is part of a plate. */
@@ -262,6 +272,9 @@ class ServerClient(val link: ServerLink) {
 
     companion object {
         private const val READ_TIMEOUT_MS = 15_000
+        private const val EXPORT_TIMEOUT_MS = 30 * 60_000
+
+        fun exportPath(id: String) = "/exports/$id"
 
         fun photoPath(id: Long) = "/events/$id/photo"
 

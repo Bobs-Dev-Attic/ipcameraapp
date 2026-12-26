@@ -1,6 +1,6 @@
 package com.bobsdevattic.ipcamera
 
-import androidx.activity.compose.BackHandler
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,11 +26,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -63,9 +65,10 @@ fun RecordingsScreen(
 ) {
     var place by rememberSaveable { mutableStateOf(if (Pc.watches(camera.id)) Place.PC else Place.PHONE) }
     val onCard = place == Place.CARD
+    val context = LocalContext.current
     // The card is only read once its tab has been opened.
     var cardWanted by remember { mutableStateOf(onCard) }
-    var open by remember { mutableStateOf<SavedFile?>(null) }
+    var open by remember { mutableStateOf<OpenClip?>(null) }
     val source = remember(camera.connection, camera.webPort) { recordingSource(camera) }
     DisposableEffect(source) {
         // Logging out uses the network, and this screen's own coroutines are ending.
@@ -78,7 +81,8 @@ fun RecordingsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<Recording?>(null) }
     var openEvent by remember { mutableStateOf<ServerEvent?>(null) }
-    var playingPc by remember { mutableStateOf<List<ServerSegment>?>(null) }
+    var everything by rememberSaveable { mutableStateOf(false) }
+    var playingPc by remember { mutableStateOf<Long?>(null) }
     // Each tab has its own, as the card knows much less about its recordings.
     var phoneFilter by remember { mutableStateOf(ClipFilter()) }
     var cardFilter by remember { mutableStateOf(ClipFilter()) }
@@ -106,7 +110,7 @@ fun RecordingsScreen(
     }
 
     open?.let {
-        SavedViewer(it, camera) { open = null }
+        SavedViewer(it.file, camera, it.others, onOpen = { other -> open = it.copy(file = other) }) { open = null }
         return
     }
 
@@ -115,28 +119,15 @@ fun RecordingsScreen(
         return
     }
 
-    val client = Pc.client
-    playingPc?.takeIf { client != null }?.let { hour ->
-        BackHandler { playingPc = null }
-        val start = localTime(hour.first().start)
-        RecordingPlayer(
-            camera,
-            remember(hour) { Recording(start, localTime(hour.last().end), emptyList()) },
-            title = "${day.format(DAY)}, ${start.format(TIME)}",
-            onClose = { playingPc = null },
-            from = { pcRecording(checkNotNull(client), camera.id, hour) },
-        )
+    playingPc?.let {
+        PcDayPlayer(camera, day, it) { playingPc = null }
         return
     }
 
     playing?.let {
-        BackHandler { playing = null }
-        RecordingPlayer(
-            camera,
-            it,
-            title = "${day.format(DAY)}, ${it.start.format(TIME)}",
-            onClose = { playing = null },
-        )
+        val tape = remember(it) { cardTape(it) }
+        val moments by produceState(emptyList<Moment>(), it) { value = withContext(Dispatchers.IO) { momentsIn(context, camera, it) } }
+        RecordingPlayer(camera, tape, camera.name, moments, onClose = { playing = null })
         return
     }
 
@@ -168,7 +159,7 @@ fun RecordingsScreen(
         }
         if (place == Place.PC) {
             DayPicker(day) { day = it }
-            PcRecordings(camera, day, onOpen = { openEvent = it }, onPlay = { playingPc = it })
+            PcRecordings(camera, day, everything, { everything = it }, onOpen = { openEvent = it }, onPlay = { playingPc = it.first().start })
         } else if (!onCard) {
             SavedList(listOf(camera), camera, phoneFilter, { phoneFilter = it }, onEdit, onSaveClips) { open = it }
         } else {
@@ -203,6 +194,19 @@ fun RecordingsScreen(
             }
         }
     }
+}
+
+/** What this phone and the PC detected while the camera made [recording]. The camera's clock may be a little off. */
+private fun momentsIn(context: Context, camera: Camera, recording: Recording): List<Moment> {
+    val from = millis(recording.start)
+    val to = millis(recording.end)
+    val here = SavedFiles(context.applicationContext).list()
+        .filter { it.cameraId == camera.id && it.objects.isNotEmpty() }
+        .map { Moment(millis(it.time), it.label) }
+        .filter { it.time in from..to }
+    val there = if (!Pc.watches(camera.id)) emptyList()
+    else runCatching { Pc.client?.events(camera.id, from, to) }.getOrNull().orEmpty().map { Moment(it.time, it.label) }
+    return (here + there).sortedBy { it.time }
 }
 
 private fun duration(recording: Recording): String {

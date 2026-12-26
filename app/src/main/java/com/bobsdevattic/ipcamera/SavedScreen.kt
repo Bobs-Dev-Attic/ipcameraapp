@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -69,11 +68,11 @@ fun SavedScreen(
     onSaveClips: (Camera) -> Unit,
     onBack: () -> Unit,
 ) {
-    var open by remember { mutableStateOf<SavedFile?>(null) }
+    var open by remember { mutableStateOf<OpenClip?>(null) }
     // Kept here, so that looking at a clip does not reset it.
     var filter by remember { mutableStateOf(ClipFilter()) }
     open?.let { item ->
-        SavedViewer(item, cameras.find { it.id == item.cameraId }) { open = null }
+        SavedViewer(item.file, cameras.find { it.id == item.file.cameraId }, item.others, onOpen = { open = item.copy(file = it) }) { open = null }
         return
     }
     Column(
@@ -88,18 +87,49 @@ fun SavedScreen(
     }
 }
 
+/** A file that is open, and those it was chosen from. */
+data class OpenClip(val file: SavedFile, val others: List<SavedFile>)
+
 /** Plays a clip or shows a photo that was saved on this phone. */
 @Composable
-fun SavedViewer(item: SavedFile, camera: Camera?, onClose: () -> Unit) {
+fun SavedViewer(
+    item: SavedFile,
+    camera: Camera?,
+    others: List<SavedFile> = emptyList(),
+    onOpen: (SavedFile) -> Unit = {},
+    actions: @Composable () -> Unit = {},
+    onClose: () -> Unit,
+) {
     BackHandler(onBack = onClose)
     val save = rememberGallerySave()
     val title = "${item.label}, ${item.time.format(WHEN)}"
     if (item.isClip) {
-        val recording = remember(item) {
-            Recording(item.time, item.time, listOf(Uri.fromFile(item.file).toString()))
+        val tape by produceState<Tape?>(null, item) {
+            value = null
+            value = withContext(Dispatchers.IO) { fileTape(item.file, durationOf(item.file)) }
         }
-        RecordingPlayer(camera ?: Camera(name = "", host = ""), recording, title, onClose) { player, modifier ->
-            ClipControls(player, item.file, modifier) { save(item, camera?.name) }
+        val clips = remember(others) { others.filter { it.isClip }.sortedBy { it.time } }
+        fun neighbor(later: Boolean): SavedFile? {
+            val index = clips.indexOf(item)
+            return if (index < 0) null else clips.getOrNull(if (later) index + 1 else index - 1)
+        }
+        val context = LocalContext.current.applicationContext
+        tape?.let {
+            RecordingPlayer(
+                camera ?: Camera(name = "", host = ""),
+                it,
+                title,
+                moments = emptyList(),
+                onClose = onClose,
+                onNeighbor = if (clips.size < 2) null else { later ->
+                    val other = neighbor(later)
+                    if (other != null) onOpen(other)
+                    else Toast.makeText(context, if (later) "This is the newest clip" else "This is the oldest clip", Toast.LENGTH_SHORT).show()
+                },
+            ) {
+                actions()
+                IconAction(R.drawable.ic_download, "Save to Gallery", tint = Color.White) { save(item, camera?.name) }
+            }
         }
     } else {
         PhotoViewer(item.file, title, onSave = { save(item, camera?.name) }, onClose)
@@ -134,7 +164,7 @@ fun SavedList(
     onFilter: (ClipFilter) -> Unit,
     onEdit: (Camera) -> Unit,
     onSaveClips: (Camera) -> Unit,
-    onOpen: (SavedFile) -> Unit,
+    onOpen: (OpenClip) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -198,7 +228,7 @@ fun SavedList(
             }
         }
         items(shown, key = { it.file.path }) { item ->
-            Card(Modifier.fillMaxWidth().clickable { onOpen(item) }, border = BorderStroke(1.dp, DetectColor)) {
+            Card(Modifier.fillMaxWidth().clickable { onOpen(OpenClip(item, shown)) }, border = BorderStroke(1.dp, DetectColor)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Thumbnail(item)
                     Column(Modifier.weight(1f).padding(8.dp)) {
@@ -209,7 +239,7 @@ fun SavedList(
                         }
                         Text(item.time.format(WHEN), style = MaterialTheme.typography.bodySmall)
                         Row {
-                            if (item.isClip) IconAction(R.drawable.ic_play_arrow, "Play") { onOpen(item) }
+                            if (item.isClip) IconAction(R.drawable.ic_play_arrow, "Play") { onOpen(OpenClip(item, shown)) }
                             IconAction(R.drawable.ic_download, "Save to Gallery") { save(item, name) }
                             IconAction(R.drawable.ic_share, "Share") { share(context, item) }
                             IconAction(R.drawable.ic_delete, "Delete") { deleting = item }
@@ -274,6 +304,19 @@ private fun Thumbnail(item: SavedFile) {
     }
     Box(Modifier.width(112.dp).aspectRatio(16f / 9f).background(Color.Black)) {
         picture?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+private fun durationOf(file: File): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(file.path)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+    } catch (_: RuntimeException) {
+        // The player tells what is wrong with it.
+        0
+    } finally {
+        retriever.release()
     }
 }
 

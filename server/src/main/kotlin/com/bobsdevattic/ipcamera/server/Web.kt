@@ -155,7 +155,6 @@ class Web(
             "GET /" -> exchange.sendBytes(resource("index.html"), "text/html; charset=utf-8")
             "GET /live.js", "GET /recordings.js" -> exchange.sendBytes(resource(path.drop(1)), "text/javascript; charset=utf-8")
             "GET /setup" -> exchange.send(setup())
-            "POST /exports" -> exchange.send(JSONObject().put("id", export(JSONObject(exchange.text()))))
             "POST /plates" -> {
                 val json = JSONObject(exchange.text())
                 val text = DetectionSettings.plate(json.getString("text"))
@@ -237,8 +236,6 @@ class Web(
                         flag(path.removePrefix("/sightings/"), JSONObject(exchange.text()).getBoolean("flagged"))
                         exchange.done()
                     }
-                    exchange.requestMethod == "GET" && path.startsWith("/exports/") ->
-                        exchange.sendFile(engine.exports.file(path.removePrefix("/exports/")), "video/mp4", exchange.query()["name"])
                     exchange.requestMethod == "GET" && path.startsWith("/converted/") -> converted(exchange, path)
                     camera == null -> common(exchange)
                     exchange.requestMethod == "PUT" && camera.component2() == "watching" -> {
@@ -375,6 +372,11 @@ class Web(
                 exchange.done()
             }
             "events" -> events(exchange, method, parts.drop(1), query)
+            "exports" -> when (method) {
+                "POST" -> exchange.send(JSONObject().put("id", export(JSONObject(exchange.text()))))
+                "GET" -> exchange.sendFile(engine.exports.file(parts.getOrNull(1).orEmpty()), "video/mp4", query["name"])
+                else -> throw Refused(405, "Not possible.")
+            }
             "sightings" -> sightings(exchange, method, parts.drop(1), query)
             "recordings" -> {
                 val shelf = library()
