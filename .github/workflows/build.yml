@@ -55,6 +55,31 @@ jobs:
           $used = $java.Modules.FileName | Where-Object { $_ -match 'onnxruntime|msvcp140|vcruntime140' }
           $used
           if (-not $used -or ($used | Where-Object { $_ -notlike "$app\*" })) { throw 'A library is missing from the installer' }
+      - name: Let the server update itself
+        run: |
+          $app = "$env:ProgramFiles\IP Camera Server"
+          $ours = (Invoke-RestMethod 'http://localhost:8780/state').version
+          $headers = @{ 'X-IP-Camera' = '1' }
+          Invoke-RestMethod http://localhost:8780/updates/check -Method Post -Headers $headers | Out-Null
+          $updates = (Invoke-RestMethod http://localhost:8780/setup).updates
+          $updates
+          if (-not $updates.possible -or $updates.problem) { throw 'It could not check for updates' }
+          # Pretends to be old, so that the service gets the newest release, which is the one before this.
+          Set-Content "$app\version.txt" '0.0.1'
+          Invoke-RestMethod http://localhost:8780/updates/install -Method Post -Headers $headers | Out-Null
+          $said = ''
+          for ($i = 0; $i -lt 150 -and $said -notin 'done', 'failed'; $i++) {
+            Start-Sleep 2
+            $state = Get-Content "$app\update\state.json" -Raw -ErrorAction SilentlyContinue
+            if ($state) { try { $now = ($state | ConvertFrom-Json).state } catch { $now = $said }; if ($now -ne $said) { $said = $now; Write-Host $state } }
+          }
+          Get-Content "$app\update\setup.log" -ErrorAction SilentlyContinue | Select-String 'temporary directory|User context|Setup version'
+          if ($said -ne 'done') { throw 'The update did not work' }
+          if (Test-Path "$app\update\Setup.exe") { throw 'The download was not deleted' }
+          $answer = $null
+          for ($i = 0; $i -lt 30 -and -not $answer; $i++) { Start-Sleep 1; try { $answer = Invoke-RestMethod 'http://localhost:8780/state' } catch { } }
+          "From $ours to $($answer.version)"
+          if (-not $answer) { throw 'The server did not come back' }
       - name: Update and uninstall it
         run: |
           $before = (Get-FileHash "$env:ProgramData\IPCameraServer\identity.p12").Hash
@@ -64,6 +89,7 @@ jobs:
           Start-Process "$env:ProgramFiles\IP Camera Server\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           Start-Sleep 5
           if (Get-Service IPCameraServer -ErrorAction SilentlyContinue) { throw 'The service is still there' }
+          if (Get-ScheduledTask 'IP Camera Server update' -ErrorAction SilentlyContinue) { throw 'The update task is still there' }
           if (Get-NetFirewallRule -DisplayName 'IP Camera Server' -ErrorAction SilentlyContinue) { throw 'The firewall rule is still there' }
           if (Get-Process java -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:ProgramFiles\IP Camera Server\*" }) { throw 'It still runs' }
           if (-not (Test-Path "$env:ProgramData\IPCameraServer\identity.p12")) { throw 'The data is gone' }

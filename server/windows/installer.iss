@@ -45,6 +45,8 @@ Filename: "{sys}\sc.exe"; Parameters: "config IPCameraServer obj= ""NT AUTHORITY
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""IP Camera Server"""; Flags: runhidden
 ; Windows calls many home networks public, so the rule goes by address: only this network, and Tailscale's.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""IP Camera Server"" dir=in action=allow protocol=TCP localport=8790 remoteip=localsubnet,100.64.0.0/10 program=""{app}\runtime\bin\java.exe"""; Flags: runhidden
+; For installing new versions when the page is asked to.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\update.ps1"" -Register"; Flags: runhidden
 Filename: "{sys}\net.exe"; Parameters: "start IPCameraServer"; Flags: runhidden; StatusMsg: "Starting the service..."
 Filename: "http://localhost:8780/"; Description: "Open its page"; Flags: postinstall shellexec nowait skipifsilent
 
@@ -52,6 +54,10 @@ Filename: "http://localhost:8780/"; Description: "Open its page"; Flags: postins
 Filename: "{sys}\net.exe"; Parameters: "stop IPCameraServer"; Flags: runhidden; RunOnceId: "stop"
 Filename: "{app}\service.exe"; Parameters: "uninstall"; Flags: runhidden; RunOnceId: "service"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""IP Camera Server"""; Flags: runhidden; RunOnceId: "firewall"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\update.ps1"" -Unregister"; Flags: runhidden; RunOnceId: "update"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\update"
 
 [Code]
 function ServiceExists: Boolean;

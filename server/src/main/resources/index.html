@@ -15,7 +15,7 @@ p { margin: 8px 0 } .soft { color: var(--soft); font-size: 14px }
 button { font: inherit; border: 0; border-radius: 20px; padding: 8px 20px; background: var(--accent); color: #381e72; cursor: pointer }
 button.plain { background: none; color: var(--accent); padding: 8px 12px }
 button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
-input[type=text], input[type=number], input[type=search], input[type=password], input[type=time], select { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
+input[type=text], input[type=number], input[type=search], input[type=password], input[type=time], input[type=date], select { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
 .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line) }
 .row > :first-child { flex: 1; min-width: 200px }
 .good { color: var(--good) } .bad { color: var(--bad) }
@@ -32,6 +32,10 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px 20px; flex-
 .small img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #000; border-radius: 8px; display: block } #plates img { aspect-ratio: 2 }
 .plate { font: 600 18px Consolas, monospace }
 .photo { position: relative } .photo svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.look { width: 128px; aspect-ratio: 16/9; object-fit: cover; background: #000; border-radius: 6px; flex: none !important; min-width: 0 !important }
+h3 { font-size: 16px; margin: 8px 0 0 } #news { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; margin-top: 20px }
+#camera { background: #1d1b22; border-radius: 12px; padding: 16px 20px; margin-top: 12px } #camera fieldset { padding-left: 24px } #motionPart { padding-left: 24px }
+button:disabled { opacity: .5; cursor: default }
 dialog video, dialog img { max-width: 100%; max-height: 75vh; display: block }
 label { display: flex; gap: 8px; align-items: center }
 form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent) }
@@ -44,8 +48,37 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 <p class="soft" id="about">Connecting…</p>
 <p class="bad" id="problem" role="alert"></p>
 
+<div id="news" class="row" hidden><span id="newsText"></span><button id="install">Download and install</button></div>
+
 <h2>Cameras</h2>
 <div id="cameras"></div>
+<p id="addPart"><button id="add">Add a camera</button></p>
+<form id="camera" hidden>
+  <h3 id="cameraTitle"></h3>
+  <div id="finding"><button type="button" class="plain" id="find">Find cameras</button> <span id="findState" role="status"></span>
+    <div id="found"></div></div>
+  <div class="fields">
+    <label>Address <input type="text" id="cameraHost" spellcheck="false" autocomplete="off" placeholder="192.168.1.50" required></label>
+    <label>User name <input type="text" id="cameraUser" spellcheck="false" autocomplete="off"></label>
+    <label>Password of the camera <input type="password" id="cameraPassword" autocomplete="new-password"></label>
+    <label>Name <input type="text" id="cameraName" maxlength="60" placeholder="such as Driveway"></label>
+  </div>
+  <details><summary>Port, channel and path</summary><div class="inside fields">
+    <label>Video (RTSP) port <input type="number" id="cameraPort" min="1" max="65535"></label>
+    <label>Channel, for a camera behind a recorder <input type="number" id="cameraChannel" min="1" max="64"></label>
+    <label>Path, only if the camera is not recognised <input type="text" id="cameraPath" spellcheck="false" autocomplete="off"></label>
+  </div></details>
+  <label><input type="checkbox" id="cameraDetect"> Detect people, vehicles, animals and bags</label>
+  <label><input type="checkbox" id="cameraMotion"> Detect any motion</label>
+  <label id="motionPart">that fills at least <select id="motionSize"></select> of the picture</label>
+  <label><input type="checkbox" id="cameraListen"> Detect sounds</label>
+  <fieldset id="cameraSounds"></fieldset>
+  <label><input type="checkbox" id="cameraAlerts"> Send alerts to connected phones</label>
+  <p class="soft" id="fromPhone">This camera came from a phone. If you change its settings in the app later, those replace the ones here.</p>
+  <p><button id="cameraSave">Save</button> <button type="button" class="plain" id="cameraCancel">Cancel</button>
+    <button type="button" class="plain" id="cameraRemove">Remove</button></p>
+  <p id="cameraSaved" role="status"></p>
+</form>
 
 <h2>Phones</h2>
 <div id="phones"></div>
@@ -166,6 +199,14 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
   <p class="bad" id="mailProblem" role="alert"></p>
 </form>
 
+<h2>Updates</h2>
+<p id="updateState"></p>
+<p id="updateNotes" class="soft" style="white-space:pre-line"></p>
+<p><button class="plain" id="check">Check for updates</button> <span id="checked" role="status"></span></p>
+<p class="soft">The server also looks for a new version twice a day. An update takes a few minutes, and for one or two of them nothing is
+recorded. Settings, recordings and connected phones stay. If your antivirus program blocks unknown programs, as Avast does in its Hardened
+Mode, it may have to be switched off for that long.</p>
+
 <h2>Good to know</h2>
 <p class="soft">Set Windows to never sleep (Settings, System, Power), because nothing is recorded while the PC sleeps.
 Anyone who can use this PC can open this page. Other computers cannot.
@@ -191,16 +232,16 @@ function make(tag, text, name) {
 function row(...parts) { const div = make('div', '', 'row'); div.append(...parts); return div }
 const size = bytes => bytes < 1e9 ? Math.round(bytes / 1048576) + ' MB' : (bytes / 1073741824).toFixed(1) + ' GB'
 
-let filled = false, shown = '', shownLooks = ''
+let version = '', choices, filled = false, shown = '', shownLooks = ''
 async function refresh() {
   try {
     const [state, setup, list] = await Promise.all([get('/state'), get('/setup'), get('/events?from=' + (Date.now() - 7 * 864e5)).catch(() => ({ events: [] }))])
     $('about').textContent = `Version ${state.version} on ${state.name}`
     $('problem').textContent = state.problem
-    $('cameras').replaceChildren(...state.cameras.map(c => row(make('span', c.name), make('span', c.state, c.recording ? 'good' : 'bad'))))
-    if (!state.cameras.length) $('cameras').append(make('p', setup.phones.length
-      ? 'None yet. In the app, open Windows server and switch on the cameras this PC should record.'
-      : 'None yet. Connect a phone first. The app then hands over its cameras.', 'soft'))
+    if (version && version !== state.version) return location.reload()
+    version = state.version
+    choices = setup.choices
+    showCameras(state.cameras, setup.cameras); showUpdates(setup.updates)
     $('phones').replaceChildren(...setup.phones.map(p => {
       const remove = make('button', 'Remove', 'plain')
       remove.onclick = () => confirm(`Remove ${p.name}? It can then no longer see the recordings.`) && send('DELETE', '/phones/' + p.id).then(refresh)
@@ -234,9 +275,148 @@ async function refresh() {
       $('none').textContent = events.length ? '' : 'Nothing in the last 7 days.'
     }
   } catch (e) {
-    $('about').textContent = 'The server does not answer. It may be restarting.'
+    $('about').textContent = installing ? 'The new version is being installed. This page comes back by itself.' : 'The server does not answer. It may be restarting.'
   }
 }
+let shownCameras = ''
+function showCameras(states, cameras) {
+  const key = JSON.stringify([states, cameras])
+  if (key !== shownCameras) {
+    shownCameras = key
+    $('cameras').replaceChildren(...states.map(c => {
+      const camera = cameras.find(one => one.id === c.id), picture = make('img', '', 'look')
+      const watch = make('button', 'Recordings', 'plain'), edit = make('button', 'Edit', 'plain')
+      picture.alt = ''; picture.dataset.id = c.id; picture.hidden = true
+      watch.onclick = () => showRecordings(c.id, c.name)
+      edit.onclick = () => openCamera(camera)
+      const line = row(make('span', c.name), make('span', c.state, c.recording ? 'good' : 'bad'), watch, edit)
+      line.prepend(picture)
+      line.children[1].style.flex = 1
+      return line
+    }))
+    if (!states.length) $('cameras').append(make('p', 'None yet. Add one here, or connect a phone, whose app can hand over its cameras.', 'soft'))
+  }
+  for (const picture of $('cameras').querySelectorAll('img')) {
+    const next = new Image()
+    next.onload = () => { picture.src = next.src; picture.hidden = false }
+    next.onerror = () => { picture.hidden = true }
+    next.src = `/cameras/${picture.dataset.id}/picture?${Date.now()}`
+  }
+}
+let editing = null
+function openCamera(camera) {
+  editing = camera
+  const c = camera || { host: '', port: 554, channel: 1, username: 'admin', name: '', customPath: '', detect: true, motion: false, motionSize: 0.01, listen: false, sounds: ['TALKING', 'DOGS', 'CATS', 'VEHICLES'], alerts: true }
+  $('cameraTitle').textContent = camera ? camera.name : 'New camera'
+  $('finding').hidden = !!camera; $('found').replaceChildren(); $('findState').textContent = ''
+  $('cameraHost').value = c.host; $('cameraPort').value = c.port; $('cameraChannel').value = c.channel; $('cameraUser').value = c.username
+  $('cameraPassword').value = ''; $('cameraPassword').placeholder = c.hasPassword ? 'saved' : ''
+  $('cameraName').value = c.name; $('cameraPath').value = c.customPath
+  $('cameraDetect').checked = c.detect; $('cameraMotion').checked = c.motion; $('cameraListen').checked = c.listen; $('cameraAlerts').checked = c.alerts
+  $('motionSize').replaceChildren(...choices.motionSizes.map(size => { const option = make('option', `${+(size * 100).toFixed(1)} %`); option.value = size; return option }))
+  const nearest = choices.motionSizes.reduce((a, b) => Math.abs(b - c.motionSize) < Math.abs(a - c.motionSize) ? b : a)
+  $('motionSize').value = nearest
+  $('cameraSounds').replaceChildren(...choices.sounds.map(([key, words]) => tick(words, key, c.sounds.includes(key))))
+  $('fromPhone').hidden = !c.fromPhone; $('cameraRemove').hidden = !camera
+  $('cameraSaved').textContent = ''; $('addPart').hidden = true; $('camera').hidden = false
+  showDetails(); $('camera').scrollIntoView({ block: 'nearest' }); $('cameraHost').focus()
+}
+function showDetails() { $('motionPart').hidden = !$('cameraMotion').checked; $('cameraSounds').hidden = !$('cameraListen').checked }
+$('cameraMotion').onchange = $('cameraListen').onchange = showDetails
+function closeCamera() { $('camera').hidden = true; $('addPart').hidden = false; $('cameraPassword').value = '' }
+$('add').onclick = () => openCamera(null)
+$('cameraCancel').onclick = closeCamera
+$('find').onclick = async () => {
+  $('find').disabled = true; $('findState').className = ''; $('findState').textContent = 'Looking at every address at home. This can take half a minute…'
+  try {
+    const { found } = await send('POST', '/cameras/find')
+    $('found').replaceChildren(...found.map(({ host, make: brand, known }) => {
+      const choose = make('button', 'Choose', 'plain')
+      choose.type = 'button'
+      choose.onclick = () => { $('cameraHost').value = host; $('cameraPassword').focus() }
+      return row(make('span', host + (brand ? `, ${brand}` : '')), known ? make('span', 'already here', 'soft') : choose)
+    }))
+    $('findState').textContent = found.length ? '' : 'None found. Check that RTSP is on in the camera, and that no VPN on this PC blocks your home network, or enter the address.'
+  } catch (e) { $('findState').textContent = e.message; $('findState').className = 'bad' }
+  $('find').disabled = false
+}
+$('camera').onsubmit = event => {
+  event.preventDefault()
+  const camera = {
+    name: $('cameraName').value, host: $('cameraHost').value, port: Number($('cameraPort').value), channel: Number($('cameraChannel').value),
+    username: $('cameraUser').value, password: $('cameraPassword').value, customPath: $('cameraPath').value,
+    detect: $('cameraDetect').checked, motion: $('cameraMotion').checked, motionSize: Number($('motionSize').value),
+    listen: $('cameraListen').checked, sounds: [...$('cameraSounds').querySelectorAll('input:checked')].map(box => box.name), alerts: $('cameraAlerts').checked,
+  }
+  $('cameraSave').disabled = true
+  attempt('cameraSaved', 'Trying out the camera. This can take a minute…', '', async () => {
+    try {
+      await (editing ? send('PUT', `/cameras/${editing.id}/settings`, camera) : send('POST', '/cameras', camera))
+      closeCamera()
+    } finally { $('cameraSave').disabled = false }
+  })
+}
+$('cameraRemove').onclick = () => confirm(`Stop recording ${editing.name}? Its recordings stay until their space is needed, but are no longer shown here.`) &&
+  attempt('cameraSaved', 'Removing…', '', async () => { await send('DELETE', '/cameras/' + editing.id); closeCamera() })
+
+/* Plays what was recorded on a day, one piece after the other. */
+async function showRecordings(id, name) {
+  const day = make('input'), slider = make('input'), when = make('p', '', 'soft'), video = make('video')
+  const today = new Date(); today.setMinutes(today.getMinutes() - today.getTimezoneOffset())
+  day.type = 'date'; day.setAttribute('aria-label', 'Day'); day.value = day.max = today.toISOString().slice(0, 10)
+  slider.type = 'range'; slider.min = 0; slider.max = 1439; slider.style.width = '100%'; slider.setAttribute('aria-label', 'Time of day')
+  video.controls = true; video.style.width = '80vw'; video.style.aspectRatio = '16/9'; video.style.background = '#000'
+  let pieces = [], now = -1
+  const time = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const play = index => {
+    now = index
+    const piece = pieces[index]
+    if (!piece) return
+    const start = new Date(piece[0])
+    slider.value = start.getHours() * 60 + start.getMinutes()
+    when.textContent = `${time(piece[0])} to ${time(piece[1])}`
+    video.src = `/recordings/${id}/${piece[0]}`
+    video.play().catch(() => {})
+  }
+  const load = async () => {
+    if (!day.value) return
+    const from = new Date(day.value + 'T00:00'), to = new Date(from); to.setDate(to.getDate() + 1)
+    try { pieces = (await get(`/recordings/${id}?from=${+from}&to=${+to}`)).filter(piece => piece[0] >= +from) } catch (e) { pieces = []; when.textContent = e.message; return }
+    slider.disabled = !pieces.length
+    if (pieces.length) play(pieces.length - 1); else { video.removeAttribute('src'); video.load(); when.textContent = 'Nothing was recorded on this day, or it was deleted.' }
+  }
+  slider.oninput = () => { when.textContent = clock(Number(slider.value)) }
+  slider.onchange = () => {
+    const wanted = new Date(day.value + 'T' + clock(Number(slider.value)))
+    const index = pieces.findIndex(piece => piece[1] > +wanted)
+    play(index < 0 ? pieces.length - 1 : index)
+  }
+  video.onended = () => { if (now + 1 < pieces.length) play(now + 1); else when.textContent = 'That was the newest finished recording. A new one is ready every minute.' }
+  video.onerror = () => { if (video.getAttribute('src')) when.textContent = NOT_PLAYED }
+  day.onchange = load
+  $('title').textContent = `Recordings of ${name}`
+  $('media').replaceChildren(day, video, slider, when)
+  $('viewer').showModal()
+  load()
+}
+
+let installing = false
+function showUpdates(updates) {
+  const busy = ['starting', 'downloading', 'installing'].includes(updates.stage)
+  installing = busy
+  $('news').hidden = !updates.newer && !busy
+  $('install').hidden = busy || !updates.possible
+  $('newsText').textContent = { starting: 'The update is starting…', downloading: 'The new version is being downloaded. This can take a few minutes…', installing: 'The new version is being installed. The page comes back by itself.' }[updates.stage] || `Version ${updates.newer} is available.`
+  $('updateState').className = updates.stage === 'failed' || updates.problem ? 'bad' : ''
+  $('updateState').textContent = updates.stage === 'failed' ? `The last update failed: ${updates.message}`
+    : updates.problem || (updates.newer ? `Version ${updates.newer} is available. You have ${version}.` : updates.checkedAt ? `You have the newest version, ${version}.` : `You have version ${version}.`)
+  $('updateNotes').textContent = updates.newer ? updates.notes : ''
+  $('check').disabled = busy
+}
+$('check').onclick = () => attempt('checked', 'Asking GitHub…', '', () => send('POST', '/updates/check'))
+$('install').onclick = () => confirm('Download and install the new version now? Recording pauses for a minute or two.') &&
+  attempt('checked', '', '', () => send('POST', '/updates/install'))
+const NOT_PLAYED = 'This browser cannot play the camera’s video format (H.265). The app on your phone can, or install “HEVC Video Extensions” from the Microsoft Store.'
 function tile(event) {
   const button = make('button'), picture = make('img')
   picture.src = `/events/${event.id}/photo`; picture.alt = ''; picture.loading = 'lazy'
@@ -247,7 +427,7 @@ function tile(event) {
     media.src = `/events/${event.id}/${event.clip ? 'clip' : 'photo'}`
     if (event.clip) {
       media.controls = media.autoplay = true
-      media.onerror = () => $('media').replaceChildren(make('p', 'This browser cannot play the camera’s video format (H.265). The app on your phone can, or install “HEVC Video Extensions” from the Microsoft Store.'))
+      media.onerror = () => $('media').replaceChildren(make('p', NOT_PLAYED))
     }
     $('media').replaceChildren(media)
     if (event.path) $('media').append(way(event))
@@ -328,7 +508,7 @@ function fillDetection(detection, cameras) {
     const look = detection.cameras[camera.id] || { follow: true, sureness: 0, groups: [], sensitivity: '' }
     const details = make('details'), inside = make('div', '', 'inside'), kinds = make('fieldset')
     details.dataset.id = camera.id
-    kinds.append(make('legend', 'Look only for these. None means as set in the app.'),
+    kinds.append(make('legend', 'Look only for these. None means everything, or what the app chose.'),
       ...Object.entries(KINDS).map(([key, words]) => tick(words, key, look.groups.includes(key))))
     inside.append(
       tick('Follow each object: one clip and alert per visitor, however long they stay', 'follow', look.follow),
@@ -336,8 +516,8 @@ function fillDetection(detection, cameras) {
       tick('Read license plates', 'plates', look.plates),
       make('p', 'Faces and plates need the camera’s large stream, which is more work for the PC. The camera has to be near enough: a plate should fill about a twentieth of the picture’s width.', 'soft'),
       kinds,
-      choice('How sure to be of an object', 'sureness', [[0, 'as set in the app'], ...[30, 40, 50, 60, 70, 80].map(n => [n, `at least ${n} %`])], look.sureness),
-      choice('Sensitivity for sounds', 'sensitivity', [['', 'as set in the app'], ['LOW', 'low'], ['MEDIUM', 'medium'], ['HIGH', 'high']], look.sensitivity))
+      choice('How sure to be of an object', 'sureness', [[0, 'as set in the app, or usual'], ...[30, 40, 50, 60, 70, 80].map(n => [n, `at least ${n} %`])], look.sureness),
+      choice('Sensitivity for sounds', 'sensitivity', [['', 'as set in the app, or medium'], ['LOW', 'low'], ['MEDIUM', 'medium'], ['HIGH', 'high']], look.sensitivity))
     details.append(make('summary', camera.name), inside)
     return details
   }))

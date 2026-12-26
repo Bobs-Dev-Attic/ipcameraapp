@@ -4,6 +4,7 @@ import com.bobsdevattic.ipcamera.Pairing
 import com.bobsdevattic.ipcamera.ServerEvent
 import com.bobsdevattic.ipcamera.ServerLink
 import com.bobsdevattic.ipcamera.cameraFrom
+import com.bobsdevattic.ipcamera.server.CameraDesk.Companion.samePlace
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
@@ -65,10 +66,16 @@ class PairingDesk(private val now: () -> Long = System::currentTimeMillis) {
  * Answers phones over an encrypted connection, and the browser on this PC over a plain one that no other computer can
  * reach. Phones need a token. The page can also change the storage and let phones in, so anyone who can use this PC can.
  */
-class Web(private val config: Config, private val engine: Engine, private val rclone: Rclone, private val identity: Identity) :
-    AutoCloseable {
+class Web(
+    private val config: Config,
+    private val engine: Engine,
+    private val rclone: Rclone,
+    private val identity: Identity,
+    private val updates: Updates,
+) : AutoCloseable {
     private val desk = PairingDesk()
-    private val version = resource("version.txt").toString(Charsets.UTF_8).trim()
+    private val cameraDesk = CameraDesk(config, engine)
+    private val version = VERSION
     private val name: String = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("PC")
 
     /** Waiting for news keeps a thread busy, so there may be many, but not without end. */
@@ -148,6 +155,16 @@ class Web(private val config: Config, private val engine: Engine, private val rc
                 desk.open()
                 exchange.done()
             }
+            "POST /updates/check" -> {
+                updates.check()
+                exchange.done()
+            }
+            "POST /updates/install" -> {
+                updates.install()
+                exchange.done()
+            }
+            "POST /cameras/find" -> exchange.send(JSONObject().put("found", cameraDesk.find()))
+            "POST /cameras" -> exchange.send(JSONObject().put("message", cameraDesk.add(JSONObject(exchange.text()))))
             "PUT /detection" -> {
                 engine.changeDetection(DetectionSettings.from(JSONObject(exchange.text())))
                 exchange.done()
@@ -191,11 +208,20 @@ class Web(private val config: Config, private val engine: Engine, private val rc
                 }
                 exchange.done()
             }
-            else -> if (exchange.requestMethod == "DELETE" && path.startsWith("/phones/")) {
-                config.removePhone(path.removePrefix("/phones/"))
-                exchange.done()
-            } else {
-                common(exchange)
+            else -> {
+                val camera = Regex("/cameras/([^/]+)/(settings|picture)").matchEntire(path)?.destructured
+                when {
+                    exchange.requestMethod == "DELETE" && path.startsWith("/phones/") -> {
+                        config.removePhone(path.removePrefix("/phones/"))
+                        exchange.done()
+                    }
+                    camera == null -> common(exchange)
+                    exchange.requestMethod == "PUT" && camera.component2() == "settings" ->
+                        exchange.send(JSONObject().put("message", cameraDesk.change(camera.component1(), JSONObject(exchange.text()))))
+                    exchange.requestMethod == "GET" && camera.component2() == "picture" ->
+                        exchange.sendBytes(engine.preview(camera.component1()) ?: throw Refused(404, "There is no picture now."), "image/jpeg")
+                    else -> throw Refused(405, "Not possible.")
+                }
             }
         }
     }
@@ -218,6 +244,9 @@ class Web(private val config: Config, private val engine: Engine, private val rc
             "phones",
             JSONArray(config.phones.map { JSONObject().put("id", it.id).put("name", it.name).put("added", it.added) }),
         )
+        .put("cameras", cameraDesk.list())
+        .put("choices", cameraDesk.choices())
+        .put("updates", updates.toJson())
         .put("storage", config.storage.toJson())
         .put("cloud", config.cloud.toJson())
         .put("cloudConnected", rclone.connected)
@@ -245,6 +274,9 @@ class Web(private val config: Config, private val engine: Engine, private val rc
                     "PUT" -> {
                         val camera = cameraFrom(JSONObject(exchange.text()))
                         if (camera.id != id) throw Refused(400, "The camera has another number.")
+                        if (config.cameras.any { it.id != id && CameraDesk.isOwn(it.id) && it.samePlace(camera) }) {
+                            throw Refused(409, "The PC already records this camera, because it was added on the PC's page. Remove it there first.")
+                        }
                         config.putCamera(camera)
                     }
                     "DELETE" -> config.removeCamera(id)
@@ -352,6 +384,7 @@ class Web(private val config: Config, private val engine: Engine, private val rc
 
     companion object {
         const val PAGE_PORT = 8780
+        val VERSION = resource("version.txt").toString(Charsets.UTF_8).trim()
         private const val MOST_WAIT_SECONDS = 15 * 60L
         private const val MOST_SIGHTINGS = 200
         private const val MOST_REQUEST = 200_000

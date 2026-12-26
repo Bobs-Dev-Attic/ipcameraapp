@@ -204,6 +204,16 @@ class Engine(
         sync()
     }
 
+    /** What a camera shows now, as a small JPEG, if its video is being looked at. */
+    fun preview(cameraId: String): ByteArray? = synchronized(this) { workers[cameraId] }?.preview()
+
+    /** Connects to a camera anew, even if it has refused the login before. */
+    @Synchronized
+    fun restart(cameraId: String) {
+        workers.remove(cameraId)?.close()
+        sync()
+    }
+
     @Synchronized
     fun states(): List<ServerCamera> = config.cameras.map { camera ->
         workers[camera.id]?.state ?: ServerCamera(camera.id, camera.name, "not recording", recording = false, detecting = false)

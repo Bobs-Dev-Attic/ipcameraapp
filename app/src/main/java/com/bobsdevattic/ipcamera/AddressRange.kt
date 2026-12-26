@@ -12,9 +12,6 @@ data class AddressRange(val first: Long, val last: Long) {
     override fun toString() = "${formatAddress(first)} to ${formatAddress(last)}"
 }
 
-fun formatAddress(value: Long): String =
-    listOf(24, 16, 8, 0).joinToString(".") { ((value shr it) and 255).toString() }
-
 fun parseAddress(text: String): Long? {
     val parts = text.trim().split('.')
     if (parts.size != 4) return null

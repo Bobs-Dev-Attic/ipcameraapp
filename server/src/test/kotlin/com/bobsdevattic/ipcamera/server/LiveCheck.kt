@@ -91,6 +91,26 @@ class LiveCheck {
         client.unpair()
     }
 
+    /** Without a phone. */
+    @Test
+    fun `the page adds a camera and shows it`() {
+        assumeTrue(stream != null)
+        val (address, path) = stream.split("/", limit = 2)
+        val entered = JSONObject().put("name", "Added here").put("host", address.substringBefore(':'))
+            .put("port", address.substringAfter(':').toInt()).put("username", "").put("customPath", path)
+        page("POST", "/cameras", entered.toString())
+        val id = JSONObject(page("GET", "/setup")).getJSONArray("cameras").getJSONObject(0).getString("id")
+        val start = System.currentTimeMillis()
+        val picture = waitFor("picture on the page", 60) {
+            runCatching { ImageIO.read(URI("http://localhost:${Web.PAGE_PORT}/cameras/$id/picture").toURL()) }.getOrNull()
+        }
+        assertEquals(480, picture.width)
+        waitFor("recording to play", 90) {
+            page("GET", "/recordings/$id?from=${start - 60_000}&to=${start + 600_000}").takeIf { it.length > 5 }
+        }
+        page("DELETE", "/cameras/$id")
+    }
+
     @Test
     fun `records, detects and makes clips`() {
         assumeTrue(stream != null)
