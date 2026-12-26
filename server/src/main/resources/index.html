@@ -15,7 +15,7 @@ p { margin: 8px 0 } .soft { color: var(--soft); font-size: 14px }
 button { font: inherit; border: 0; border-radius: 20px; padding: 8px 20px; background: var(--accent); color: #381e72; cursor: pointer }
 button.plain { background: none; color: var(--accent); padding: 8px 12px }
 button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
-input[type=text], input[type=number], input[type=search], select { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
+input[type=text], input[type=number], input[type=search], input[type=password], input[type=time], select { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
 .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line) }
 .row > :first-child { flex: 1; min-width: 200px }
 .good { color: var(--good) } .bad { color: var(--bad) }
@@ -34,7 +34,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px 20px; flex-
 .photo { position: relative } .photo svg { position: absolute; inset: 0; width: 100%; height: 100% }
 dialog video, dialog img { max-width: 100%; max-height: 75vh; display: block }
 label { display: flex; gap: 8px; align-items: center }
-form { display: grid; gap: 12px; max-width: 560px }
+form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent) }
+.fields { display: grid; gap: 12px } .fields label { display: grid; gap: 4px } [hidden] { display: none !important }
 </style>
 </head>
 <body>
@@ -99,8 +100,70 @@ form { display: grid; gap: 12px; max-width: 560px }
   <p class="soft" id="used"></p>
   <label>Folder <input type="text" id="folder" style="flex:1" spellcheck="false"></label>
   <label>Use up to <input type="number" id="limit" min="1" style="width:110px"> GB, then delete the oldest</label>
+  <label>Spare folder <input type="text" id="spare" style="flex:1" spellcheck="false" placeholder="none"></label>
+  <label>Use up to <input type="number" id="spareLimit" min="1" style="width:110px"> GB there</label>
+  <p class="soft">The spare folder is used while the first one is missing, broken or full, for example because a USB drive was
+  unplugged. It should be on another drive of this PC. For a NAS, use the copies below. Recordings in either folder can be watched.</p>
   <label><input type="checkbox" id="always"> Record around the clock. If off, only detections are kept.</label>
+  <label>Delete recordings after <input type="number" id="recordingDays" min="0" max="3650" style="width:100px"> days (0: when space is needed)</label>
+  <label>Delete detections after <input type="number" id="eventDays" min="0" max="3650" style="width:100px"> days (0: when space is needed)</label>
   <p><button>Save</button> <span id="saved" role="status"></span></p>
+</form>
+
+<h2>Copies in the cloud</h2>
+<form id="cloud">
+  <p class="soft">Copies stay safe if the PC breaks or is stolen. Photos go first, a few seconds after a detection.</p>
+  <label><input type="checkbox" id="cloudOn"> Copy to</label>
+  <select id="kind" aria-label="Service">
+    <option value="ONEDRIVE">OneDrive</option>
+    <option value="DROPBOX">Dropbox</option>
+    <option value="DRIVE">Google Drive, with your own client ID</option>
+    <option value="S3">Amazon S3, Backblaze B2, Wasabi and others that speak S3</option>
+    <option value="WEBDAV">WebDAV, such as Nextcloud</option>
+    <option value="SMB">Shared folder of a NAS or another PC</option>
+  </select>
+  <div id="cloudFields" class="fields"></div>
+  <p class="soft" id="kindHelp"></p>
+  <p id="signInPart"><button type="button" class="plain" id="signIn">Sign in</button> <span id="signInState" role="status"></span></p>
+  <label>Folder there <input type="text" id="cloudFolder" style="flex:1" spellcheck="false"></label>
+  <label><input type="checkbox" id="cloudDetections"> Photos and clips of detections</label>
+  <label><input type="checkbox" id="cloudSightings"> Faces and license plates</label>
+  <label><input type="checkbox" id="cloudRecordings"> All recordings. This is a lot: often 10 to 40 GB a day for each camera.</label>
+  <label>Delete copies after <input type="number" id="cloudDays" min="0" max="3650" style="width:100px"> days (0: never)</label>
+  <label>Use at most <input type="number" id="megabits" min="0" max="10000" style="width:100px"> Mbit/s for uploads (0: no limit)</label>
+  <p class="soft">What you delete here or in the app stays in the cloud.</p>
+  <p><button>Save</button> <button type="button" class="plain" id="forget">Disconnect</button> <span id="cloudSaved" role="status"></span></p>
+  <p class="soft" id="cloudState"></p>
+</form>
+
+<h2>Email</h2>
+<form id="mail">
+  <label><input type="checkbox" id="mailOn"> Send emails</label>
+  <label>Provider <select id="provider">
+    <option value="">Other</option><option value="smtp.gmail.com">Gmail</option>
+    <option value="smtp.mail.yahoo.com">Yahoo</option><option value="smtp.mail.me.com">iCloud</option>
+  </select></label>
+  <p class="soft">Gmail, Yahoo and iCloud want an app password, which you create in the security settings of your account. Your
+  usual password does not work. Outlook.com and Hotmail do not let programs like this one send.</p>
+  <div class="fields">
+    <label>Mail server <input type="text" id="host" spellcheck="false"></label>
+    <label>Encryption <select id="security"><option value="TLS">TLS, usually port 465</option><option value="STARTTLS">STARTTLS, usually port 587</option><option value="NONE">None, only for a server at home without a password</option></select></label>
+    <label>Port <input type="number" id="port" min="1" max="65535"></label>
+    <label>User name <input type="text" id="user" spellcheck="false" autocomplete="off"></label>
+    <label>Password <input type="password" id="password" autocomplete="new-password"></label>
+    <label>From <input type="text" id="from" spellcheck="false" placeholder="you@example.com"></label>
+    <label>To, with commas between several <input type="text" id="to" spellcheck="false" placeholder="you@example.com"></label>
+  </div>
+  <label><input type="checkbox" id="mailDetections"> When something is detected</label>
+  <label><input type="checkbox" id="mailMotion"> Also when nothing but motion is seen</label>
+  <label><input type="checkbox" id="mailPhotos"> With photos</label>
+  <label><input type="checkbox" id="mailProblems"> When a camera, the storage or the copies fail</label>
+  <fieldset id="mailCameras"></fieldset>
+  <label>Wait at least <input type="number" id="waitMinutes" min="0" max="1440" style="width:100px"> minutes between two emails</label>
+  <label>No detections by email from <input type="time" id="quietFrom"> to <input type="time" id="quietTo"></label>
+  <p class="soft">What happens meanwhile comes in the next email. The same time twice means no pause.</p>
+  <p><button>Save</button> <button type="button" class="plain" id="mailTest">Send a test</button> <span id="mailSaved" role="status"></span></p>
+  <p class="bad" id="mailProblem" role="alert"></p>
 </form>
 
 <h2>Good to know</h2>
@@ -133,7 +196,7 @@ async function refresh() {
   try {
     const [state, setup, list] = await Promise.all([get('/state'), get('/setup'), get('/events?from=' + (Date.now() - 7 * 864e5)).catch(() => ({ events: [] }))])
     $('about').textContent = `Version ${state.version} on ${state.name}`
-    $('problem').textContent = state.problem ? `Nothing is recorded: ${state.problem}` : ''
+    $('problem').textContent = state.problem
     $('cameras').replaceChildren(...state.cameras.map(c => row(make('span', c.name), make('span', c.state, c.recording ? 'good' : 'bad'))))
     if (!state.cameras.length) $('cameras').append(make('p', setup.phones.length
       ? 'None yet. In the app, open Windows server and switch on the cameras this PC should record.'
@@ -152,11 +215,16 @@ async function refresh() {
     showPace(setup.pictureMs, state.cameras.length)
     $('modelProblem').textContent = setup.modelProblem && `The chosen model is not in use: ${setup.modelProblem}`
     const looks = JSON.stringify(state.cameras.map(c => [c.id, c.name]))
-    if (looks !== shownLooks) { shownLooks = looks; fillDetection(setup.detection, state.cameras) }
+    if (looks !== shownLooks) { shownLooks = looks; fillDetection(setup.detection, state.cameras); fillMailCameras(setup.mail, state.cameras) }
     if (!filled) {
-      $('folder').value = setup.folder; $('limit').value = setup.limitGb; $('always').checked = setup.always
+      const storage = setup.storage
+      $('folder').value = storage.folder; $('limit').value = storage.limitGb; $('always').checked = storage.always
+      $('spare').value = storage.spare; $('spareLimit').value = storage.spareLimitGb
+      $('recordingDays').value = storage.recordingDays; $('eventDays').value = storage.eventDays
+      fillCloud(setup.cloud); fillMail(setup.mail)
       filled = true
     }
+    showCloud(setup); $('mailProblem').textContent = setup.mailProblem && `The last email could not be sent: ${setup.mailProblem}`
     await showSightings()
     const events = list.events.slice(0, 60)
     const key = JSON.stringify(events)
@@ -299,11 +367,123 @@ $('storage').onsubmit = async event => {
   event.preventDefault()
   $('saved').textContent = 'Saving…'; $('saved').className = ''
   try {
-    await send('PUT', '/storage', { folder: $('folder').value, limitGb: Number($('limit').value), always: $('always').checked })
+    await send('PUT', '/storage', { folder: $('folder').value, limitGb: Number($('limit').value), always: $('always').checked,
+      spare: $('spare').value, spareLimitGb: Number($('spareLimit').value), recordingDays: Number($('recordingDays').value), eventDays: Number($('eventDays').value) })
     $('saved').textContent = 'Saved'
   } catch (e) { $('saved').textContent = e.message; $('saved').className = 'bad' }
   refresh()
 }
+/* Shows what comes of an action next to its button. */
+async function attempt(place, busy, done, action) {
+  $(place).className = ''; $(place).textContent = busy
+  try { await action(); $(place).textContent = done } catch (e) { $(place).textContent = e.message; $(place).className = 'bad' }
+  refresh()
+}
+const SERVICES = {
+  ONEDRIVE: { help: 'Sign in with your Microsoft account. The server can then see and change your files there.' },
+  DROPBOX: { help: 'Sign in with your Dropbox account. The server can then see and change your files there.' },
+  DRIVE: { fields: [['client_id', 'Client ID'], ['client_secret', 'Client secret', true]], help: 'Google wants everyone to make their own client ID, for free. The server only sees the files that it saved itself.', link: 'https://rclone.org/drive/#making-your-own-client-id' },
+  S3: { fields: [['endpoint', 'Endpoint, empty for Amazon'], ['region', 'Region, such as us-east-1'], ['access_key_id', 'Access key ID'], ['secret_access_key', 'Secret access key', true]], help: 'The folder below begins with the bucket, such as my-bucket/IP cameras.' },
+  WEBDAV: { fields: [['url', 'Address, such as https://cloud.example.com/remote.php/dav/files/me'], ['user', 'User name'], ['pass', 'Password', true]], help: '' },
+  SMB: { fields: [['host', 'Name or IP address'], ['user', 'User name'], ['pass', 'Password', true]], help: 'The folder below begins with the name of the share, such as backup/IP cameras.' },
+}
+let cloudKnown = { kind: '', values: {} }, cloudConnected = false
+function fillCloud(cloud) {
+  cloudKnown = cloud
+  $('cloudOn').checked = cloud.on; $('kind').value = cloud.kind; $('cloudFolder').value = cloud.folder
+  $('cloudDetections').checked = cloud.detections; $('cloudSightings').checked = cloud.sightings; $('cloudRecordings').checked = cloud.recordings
+  $('cloudDays').value = cloud.keepDays; $('megabits').value = cloud.megabits
+  showKind()
+}
+function showKind() {
+  const kind = $('kind').value, service = SERVICES[kind], known = kind === cloudKnown.kind ? cloudKnown.values : {}
+  $('cloudFields').replaceChildren(...(service.fields || []).map(([key, words, secret]) => {
+    const label = make('label', words), input = make('input')
+    input.type = secret ? 'password' : 'text'; input.name = key; input.spellcheck = false; input.autocomplete = secret ? 'new-password' : 'off'
+    if (secret) { input.dataset.secret = 'yes'; if (kind === cloudKnown.kind && cloudConnected) input.placeholder = 'saved' } else input.value = known[key] || ''
+    label.append(input)
+    return label
+  }))
+  $('kindHelp').textContent = service.help
+  if (service.link) { const link = make('a', 'How to make one'); link.href = service.link; link.target = '_blank'; link.rel = 'noreferrer'; $('kindHelp').append(' ', link) }
+  $('signInPart').hidden = !['ONEDRIVE', 'DROPBOX', 'DRIVE'].includes(kind)
+}
+$('kind').onchange = showKind
+function cloudEntered() {
+  const values = {}, secrets = {}
+  for (const input of $('cloudFields').querySelectorAll('input')) (input.dataset.secret ? secrets : values)[input.name] = input.value
+  return {
+    on: $('cloudOn').checked, kind: $('kind').value, folder: $('cloudFolder').value, values, secrets,
+    detections: $('cloudDetections').checked, sightings: $('cloudSightings').checked, recordings: $('cloudRecordings').checked,
+    keepDays: Number($('cloudDays').value), megabits: Number($('megabits').value),
+  }
+}
+function showCloud(setup) {
+  if (cloudConnected !== setup.cloudConnected) { cloudConnected = setup.cloudConnected; for (const input of document.querySelectorAll('#cloudFields [data-secret]')) input.placeholder = cloudConnected && $('kind').value === cloudKnown.kind ? 'saved' : '' }
+  $('forget').hidden = !setup.cloudConnected
+  const states = { '': setup.cloudConnected && setup.cloud.kind === $('kind').value ? 'Signed in' : '', waiting: 'Waiting for you to finish in the other tab…', done: 'Signed in. Now choose Save.' }
+  $('signInState').textContent = states[setup.cloudSignIn] ?? setup.cloudSignIn
+  $('cloudState').textContent = !setup.cloud.on ? '' : (setup.cloudProblem ? `The last copy failed: ${setup.cloudProblem} ` : '') +
+    (setup.cloudWaiting ? `${setup.cloudWaiting} files are waiting.` : 'Everything is copied.') +
+    (setup.cloudMissed ? ` ${setup.cloudMissed} files could not be copied, most because they were deleted here first.` : '')
+}
+$('signIn').onclick = async () => {
+  /* Opened at once, as browsers block tabs that open later. */
+  const tab = window.open('', '_blank')
+  $('signInState').className = ''
+  try {
+    const { address } = await send('POST', '/cloud/sign-in', cloudEntered())
+    if (tab) tab.location = address; else location = address
+  } catch (e) { if (tab) tab.close(); $('signInState').textContent = e.message; return }
+  refresh()
+}
+$('cloud').onsubmit = event => {
+  event.preventDefault()
+  attempt('cloudSaved', $('cloudOn').checked ? 'Trying it out…' : 'Saving…', 'Saved', async () => {
+    const entered = cloudEntered()
+    await send('PUT', '/cloud', entered)
+    const setup = await get('/setup')
+    cloudConnected = setup.cloudConnected; fillCloud(setup.cloud)
+  })
+}
+$('forget').onclick = () => confirm('Forget the login and stop copying? The copies that are there stay.') &&
+  attempt('cloudSaved', '…', 'Disconnected', async () => { await send('DELETE', '/cloud'); const setup = await get('/setup'); cloudConnected = false; fillCloud(setup.cloud) })
+
+const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+const minutes = clock => { const [hours, rest] = (clock || '00:00').split(':').map(Number); return hours * 60 + rest }
+const MAIL_TEXTS = ['host', 'port', 'security', 'user', 'from', 'to', 'waitMinutes']
+const MAIL_TICKS = { mailOn: 'on', mailDetections: 'detections', mailMotion: 'motion', mailPhotos: 'photos', mailProblems: 'problems' }
+function fillMail(mail) {
+  for (const key of MAIL_TEXTS) $(key).value = mail[key]
+  for (const [id, key] of Object.entries(MAIL_TICKS)) $(id).checked = mail[key]
+  $('password').value = ''; $('password').placeholder = mail.hasPassword ? 'saved' : ''
+  $('provider').value = mail.host; if ($('provider').selectedIndex < 0) $('provider').value = ''
+  $('quietFrom').value = clock(mail.quietFrom); $('quietTo').value = clock(mail.quietTo)
+}
+function fillMailCameras(mail, cameras) {
+  $('mailCameras').replaceChildren(...cameras.length > 1 ? [make('legend', 'Cameras to write about'),
+    ...cameras.map(camera => tick(camera.name, camera.id, !mail.cameras || mail.cameras.includes(camera.id)))] : [])
+}
+$('provider').onchange = () => {
+  const host = $('provider').value
+  if (!host) return
+  const start = host === 'smtp.mail.me.com'
+  $('host').value = host; $('security').value = start ? 'STARTTLS' : 'TLS'; $('port').value = start ? 587 : 465
+}
+$('security').onchange = () => { $('port').value = { TLS: 465, STARTTLS: 587, NONE: 25 }[$('security').value] }
+function mailEntered() {
+  const mail = { password: $('password').value, quietFrom: minutes($('quietFrom').value), quietTo: minutes($('quietTo').value) }
+  for (const key of MAIL_TEXTS) mail[key] = $(key).type === 'number' ? Number($(key).value) : $(key).value
+  for (const [id, key] of Object.entries(MAIL_TICKS)) mail[key] = $(id).checked
+  const boxes = [...$('mailCameras').querySelectorAll('input')]
+  mail.cameras = boxes.every(box => box.checked) ? null : boxes.filter(box => box.checked).map(box => box.name)
+  return mail
+}
+$('mail').onsubmit = event => {
+  event.preventDefault()
+  attempt('mailSaved', 'Saving…', 'Saved', async () => { await send('PUT', '/mail', mailEntered()); fillMail((await get('/setup')).mail) })
+}
+$('mailTest').onclick = () => attempt('mailSaved', 'Sending…', 'Sent. Look into your inbox, and the spam folder.', () => send('POST', '/mail/test', mailEntered()))
 refresh(); setInterval(refresh, 5000)
 </script>
 </body>

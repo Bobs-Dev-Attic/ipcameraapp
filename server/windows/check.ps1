@@ -10,6 +10,7 @@ for ($i = 0; $i -lt 30 -and -not $answer; $i++) {
     try { $answer = Invoke-RestMethod 'http://localhost:8780/state' } catch { }
 }
 foreach ($model in 'yolox_s', 'yolox_m', 'plates', 'plate_text', 'zipformer') { Must "$model is there" (Test-Path "$app\models\$model.onnx") }
+Must 'rclone is there' (Test-Path "$app\rclone\rclone.exe")
 $service = Get-CimInstance Win32_Service -Filter "Name='IPCameraServer'"
 Must 'the page answers' $answer
 Must 'the version is right' ("versionName=$($answer.version)" -in (Get-Content "$PSScriptRoot\..\..\version.properties"))

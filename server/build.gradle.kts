@@ -32,6 +32,7 @@ dependencies {
     implementation(project(":shared"))
     implementation(libs.json)
     implementation(libs.onnxruntime)
+    implementation(libs.mail)
     "ffmpeg"(variantOf(libs.ffmpeg) { classifier(platform) })
     testImplementation(libs.junit)
 }
@@ -122,9 +123,25 @@ val models by tasks.registering {
     }
 }
 
+/**
+ * The program that copies files to storage services. It is built from its published source, which Go checks against
+ * the public list of checksums (sum.golang.org).
+ */
+val rclone by tasks.registering(Exec::class) {
+    val folder = layout.buildDirectory.dir("rclone")
+    val version = "v1.76.1"
+    inputs.property("version", version)
+    outputs.dir(folder)
+    environment("GOBIN", folder.get().asFile.path)
+    environment("CGO_ENABLED", "0")
+    environment("GOTOOLCHAIN", "auto")
+    workingDir = temporaryDir
+    commandLine("go", "install", "-trimpath", "-ldflags", "-s -w", "github.com/rclone/rclone@$version")
+}
+
 /** Everything that the installer's Java program consists of, in one folder. */
 val program by tasks.registering(Sync::class) {
-    dependsOn(unpackDetection, models)
+    dependsOn(unpackDetection, models, rclone)
     from(tasks.jar, slimDetection)
     from(configurations.runtimeClasspath) { exclude("onnxruntime*") }
     into(layout.buildDirectory.dir("program"))
@@ -133,16 +150,18 @@ val program by tasks.registering(Sync::class) {
 tasks.jar { archiveFileName.set("ipcameraserver.jar") }
 
 tasks.named<JavaExec>("run") {
-    dependsOn(unpackFfmpeg, models)
+    dependsOn(unpackFfmpeg, models, rclone)
     systemProperty("ipcamera.ffmpeg", layout.buildDirectory.dir("ffmpeg").get().asFile.path)
     systemProperty("ipcamera.models", layout.buildDirectory.dir("models").get().asFile.path)
+    systemProperty("ipcamera.rclone", layout.buildDirectory.dir("rclone").get().asFile.path)
 }
 
 tasks.test {
     testLogging { showStandardStreams = true }
     // Its answer is about a server outside of this build.
     if (System.getenv("IPCAMERA_LIVE") != null) outputs.upToDateWhen { false }
-    dependsOn(unpackFfmpeg, models)
+    dependsOn(unpackFfmpeg, models, rclone)
     systemProperty("ipcamera.ffmpeg", layout.buildDirectory.dir("ffmpeg").get().asFile.path)
     systemProperty("ipcamera.models", layout.buildDirectory.dir("models").get().asFile.path)
+    systemProperty("ipcamera.rclone", layout.buildDirectory.dir("rclone").get().asFile.path)
 }

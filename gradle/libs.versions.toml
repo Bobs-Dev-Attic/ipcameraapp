@@ -22,6 +22,7 @@ litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 json = { module = "org.json:json", version = "20250517" }
 junit = { module = "junit:junit", version.ref = "junit" }
 onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version = "1.32.0" }
+mail = { module = "org.eclipse.angus:jakarta.mail", version = "2.0.5" }
 ffmpeg = { module = "org.bytedeco:ffmpeg", version = "8.1.2-1.5.14" }
 
 [plugins]

@@ -15,8 +15,9 @@ fun main(arguments: Array<String>) {
         val ffmpeg = Ffmpeg(File(System.getProperty("ipcamera.ffmpeg") ?: error("ipcamera.ffmpeg is not set")))
         val models = ModelFolder(File(System.getProperty("ipcamera.models") ?: error("ipcamera.models is not set")))
         val senses = Senses(Eyes(models), Ears(models), Closeups(models))
-        val engine = Engine(config, ffmpeg, senses)
-        val web = Web(config, engine, Identity.load(File(data, "identity.p12")))
+        val rclone = Rclone(File(System.getProperty("ipcamera.rclone") ?: error("ipcamera.rclone is not set")), File(data, "cloud.conf"))
+        val engine = Engine(config, ffmpeg, senses, rclone, File(data, "outbox.jsonl"))
+        val web = Web(config, engine, rclone, Identity.load(File(data, "identity.p12")))
         Runtime.getRuntime().addShutdownHook(
             Thread {
                 web.close()

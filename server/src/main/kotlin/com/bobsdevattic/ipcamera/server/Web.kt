@@ -65,7 +65,8 @@ class PairingDesk(private val now: () -> Long = System::currentTimeMillis) {
  * Answers phones over an encrypted connection, and the browser on this PC over a plain one that no other computer can
  * reach. Phones need a token. The page can also change the storage and let phones in, so anyone who can use this PC can.
  */
-class Web(private val config: Config, private val engine: Engine, private val identity: Identity) : AutoCloseable {
+class Web(private val config: Config, private val engine: Engine, private val rclone: Rclone, private val identity: Identity) :
+    AutoCloseable {
     private val desk = PairingDesk()
     private val version = resource("version.txt").toString(Charsets.UTF_8).trim()
     private val name: String = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("PC")
@@ -153,13 +154,40 @@ class Web(private val config: Config, private val engine: Engine, private val id
             }
             "PUT /storage" -> {
                 val json = JSONObject(exchange.text())
-                val new = StorageSettings(json.getString("folder").trim(), json.getInt("limitGb"), json.getBoolean("always"))
-                if (new.limitGb < 1) throw Refused(400, "The limit must be at least 1 GB.")
-                if (!File(new.folder).isAbsolute) throw Refused(400, "Enter the whole folder, such as D:\\Cameras.")
-                try {
-                    engine.changeStorage(new)
-                } catch (e: IOException) {
-                    throw Refused(400, e.message.orEmpty())
+                val new = StorageSettings.from(json, config.storage)
+                if (new.limitGb < 1 || new.spareLimitGb < 1) throw Refused(400, "The limit must be at least 1 GB.")
+                for (folder in listOf(new.folder, new.spare).filter { it.isNotEmpty() }) {
+                    if (!File(folder).isAbsolute) throw Refused(400, "Enter the whole folder, such as D:\\Cameras.")
+                }
+                if (new.spare.isNotEmpty() && File(new.spare).canonicalFile == File(new.folder).canonicalFile) {
+                    throw Refused(400, "The spare folder must be another one, best on another drive.")
+                }
+                tell { engine.changeStorage(new) }
+                exchange.done()
+            }
+            "PUT /cloud" -> {
+                val json = JSONObject(exchange.text())
+                tell { engine.changeCloud(CloudSettings.from(json), secrets(json)) }
+                exchange.done()
+            }
+            "DELETE /cloud" -> {
+                engine.forgetCloud()
+                exchange.done()
+            }
+            "POST /cloud/sign-in" -> {
+                val json = JSONObject(exchange.text())
+                val new = tell { CloudSettings.from(json) }
+                exchange.send(JSONObject().put("address", tell { rclone.signIn(new.kind, new.values, secrets(json)) }))
+            }
+            "PUT /mail", "POST /mail/test" -> {
+                val entered = MailSettings.from(JSONObject(exchange.text()))
+                // A password that was saved must not go to another server that someone at this PC enters.
+                val new = if (entered.password.isEmpty() && entered.sameAccount(config.mail)) entered.copy(password = config.mail.password) else entered
+                if (path == "/mail/test") {
+                    tell { new.send(Letter("IP Camera Server: test", "Emails from the PC arrive here.\n")) }
+                } else {
+                    if (new.on) tell { new.check() }
+                    engine.changeMail(new)
                 }
                 exchange.done()
             }
@@ -172,6 +200,16 @@ class Web(private val config: Config, private val engine: Engine, private val id
         }
     }
 
+    /** Passes on words that are meant for the user. */
+    private fun <T> tell(action: () -> T): T = try {
+        action()
+    } catch (e: IOException) {
+        throw Refused(400, e.message.orEmpty())
+    }
+
+    private fun secrets(json: JSONObject): Map<String, String> =
+        json.optJSONObject("secrets")?.let { all -> all.keySet().associateWith { all.getString(it) } }.orEmpty()
+
     private fun setup() = JSONObject()
         .put("addresses", JSONArray(addresses()))
         .put("code", desk.current()?.first ?: "")
@@ -180,9 +218,15 @@ class Web(private val config: Config, private val engine: Engine, private val id
             "phones",
             JSONArray(config.phones.map { JSONObject().put("id", it.id).put("name", it.name).put("added", it.added) }),
         )
-        .put("folder", config.storage.folder)
-        .put("limitGb", config.storage.limitGb)
-        .put("always", config.storage.always)
+        .put("storage", config.storage.toJson())
+        .put("cloud", config.cloud.toJson())
+        .put("cloudConnected", rclone.connected)
+        .put("cloudSignIn", rclone.signInState)
+        .put("cloudWaiting", engine.outbox.waiting)
+        .put("cloudMissed", engine.outbox.missed)
+        .put("cloudProblem", engine.outbox.problem ?: "")
+        .put("mail", config.mail.toJson(withPassword = false))
+        .put("mailProblem", engine.mailer.problem ?: "")
         .put("detection", config.detection.toJson())
         .put("pictureMs", Math.round(engine.pictureMs))
         .put("modelProblem", engine.modelProblem ?: "")
@@ -232,11 +276,11 @@ class Web(private val config: Config, private val engine: Engine, private val id
         if (id != null) {
             when {
                 method == "DELETE" -> {
-                    shelf.deleteEvent(id)
+                    shelf.holding(id)?.deleteEvent(id)
                     exchange.done()
                 }
-                parts.getOrNull(1) == "photo" -> exchange.sendFile(shelf.photo(id), "image/jpeg")
-                parts.getOrNull(1) == "clip" -> exchange.sendFile(shelf.clip(id), "video/mp4")
+                parts.getOrNull(1) == "photo" -> exchange.sendFile(shelf.holding(id)?.photo(id), "image/jpeg")
+                parts.getOrNull(1) == "clip" -> exchange.sendFile(shelf.holding(id)?.clip(id), "video/mp4")
                 else -> exchange.send((shelf.event(id) ?: throw Refused(404, "It was deleted.")).toJson())
             }
             return
@@ -256,21 +300,25 @@ class Web(private val config: Config, private val engine: Engine, private val id
 
     /** Faces and plates. */
     private fun sightings(exchange: HttpExchange, method: String, parts: List<String>, query: Map<String, String>) {
-        val all = library().sightings
+        val all = library()
         val id = parts.getOrNull(0)?.let { it.toLongOrNull() ?: throw Refused(404, "Not found.") }
         when {
-            id != null && method == "DELETE" -> all.delete(id)
-            id != null -> return exchange.sendFile(all.photo(id), "image/jpeg")
-            method == "DELETE" -> all.deleteAll(query["kind"] ?: throw Refused(400, "kind is missing."))
+            id != null && method == "DELETE" -> all.deleteSighting(id)
+            id != null -> return exchange.sendFile(all.sightingPhoto(id), "image/jpeg")
+            method == "DELETE" -> all.deleteSightings(query["kind"] ?: throw Refused(400, "kind is missing."))
             else -> {
-                val list = all.find(query["kind"], query["text"].orEmpty(), MOST_SIGHTINGS)
+                val list = all.sightings(query["kind"], query["text"].orEmpty(), MOST_SIGHTINGS)
                 return exchange.send(JSONObject().put("sightings", JSONArray(list.map { it.toJson() })))
             }
         }
         exchange.done()
     }
 
-    private fun library() = engine.library ?: throw Refused(503, engine.problem ?: "The storage is not ready.")
+    private fun library(): Shelves {
+        val shelves = engine.shelves
+        if (shelves.active == null) throw Refused(503, shelves.problem ?: "The storage is not ready.")
+        return shelves
+    }
 
     private fun state() = JSONObject()
         .put("name", name)
@@ -284,8 +332,8 @@ class Web(private val config: Config, private val engine: Engine, private val id
                 },
             ),
         )
-        .put("usedBytes", engine.library?.usedBytes ?: 0)
-        .put("limitBytes", config.storage.limitGb * Engine.GIGABYTE)
+        .put("usedBytes", engine.shelves.usedBytes)
+        .put("limitBytes", config.storage.let { it.limitGb + if (it.spare.isEmpty()) 0 else it.spareLimitGb } * Engine.GIGABYTE)
         .put("problem", engine.problem ?: "")
 
     /** Where phones at home can reach this PC. */

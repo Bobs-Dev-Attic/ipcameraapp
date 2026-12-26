@@ -51,9 +51,11 @@ class ServerTest {
 
     private fun start(): Web {
         config = Config(folder.root.resolve("config.json"), folder.root.resolve("recordings"))
-        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), senses).also { closing.add(it) }
+        val rclone = Rclone(CloudTest.PROGRAMS, folder.root.resolve("cloud.conf"))
+        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), senses, rclone, folder.root.resolve("outbox.jsonl"))
+            .also { closing.add(it) }
         engine.start()
-        return Web(config, engine, Identity.load(folder.root.resolve("identity.p12"))).also {
+        return Web(config, engine, rclone, Identity.load(folder.root.resolve("identity.p12"))).also {
             closing.add(0, it)
             it.start()
         }
@@ -80,7 +82,7 @@ class ServerTest {
         return JSONObject(page("GET", "/setup").second).getString("code")
     }
 
-    private fun addEvent(time: Long, alert: Boolean = true) = checkNotNull(engine.library).addEvent(byteArrayOf(1, 2, 3)) {
+    private fun addEvent(time: Long, alert: Boolean = true) = checkNotNull(engine.shelves.active).addEvent(byteArrayOf(1, 2, 3)) {
         ServerEvent(it, camera.id, camera.name, time, "person", "person", alert)
     }
 
@@ -168,7 +170,7 @@ class ServerTest {
     }
 
     private fun sight(kind: String, text: String, time: Long) =
-        checkNotNull(engine.library).sightings.add(byteArrayOf(7)) { ServerSighting(it, kind, camera.id, camera.name, time, text, 0) }
+        checkNotNull(engine.shelves.active).sightings.add(byteArrayOf(7)) { ServerSighting(it, kind, camera.id, camera.name, time, text, 0) }
 
     @Test
     fun `keeps faces and plates for a while`() {
@@ -212,6 +214,33 @@ class ServerTest {
         start()
         ServerClient(ServerClient.pair("127.0.0.1", code(), "x")).put(camera)
         for (path in listOf("/state", "/setup", "/events")) assertFalse(camera.password in page("GET", path).second)
+    }
+
+    @Test
+    fun `a saved email password only goes to its own server`() {
+        start()
+        val mail = MailSettings(host = "127.0.0.1", port = 1, user = "me", password = "hush", from = "a@example.com", to = "a@example.com")
+        assertEquals(200, page("PUT", "/mail", body = mail.toJson(true).toString()).first)
+        assertFalse("hush" in page("GET", "/setup").second)
+        // The page sends no password if none was entered.
+        val unchanged = mail.copy(password = "", waitMinutes = 9)
+        assertEquals(200, page("PUT", "/mail", body = unchanged.toJson(true).toString()).first)
+        assertEquals("hush", Config(folder.root.resolve("config.json"), folder.root).mail.password)
+        page("PUT", "/mail", body = unchanged.copy(host = "evil.example").toJson(true).toString())
+        assertEquals("", config.mail.password)
+    }
+
+    @Test
+    fun `storage and cloud can be set on the page`() {
+        start()
+        val good = StorageSettings(folder.root.resolve("a").path, 20, true, folder.root.resolve("b").path, 5, 14, 60)
+        assertEquals(200, page("PUT", "/storage", body = good.toJson().toString()).first)
+        assertEquals(good, Config(folder.root.resolve("config.json"), folder.root).storage)
+        assertEquals(400, page("PUT", "/storage", body = good.copy(spare = good.folder).toJson().toString()).first)
+        assertEquals(400, page("PUT", "/storage", body = good.copy(spare = "b").toJson().toString()).first)
+        val cloud = CloudSettings(on = true, kind = CloudKind.S3)
+        assertEquals(400, page("PUT", "/cloud", body = cloud.toJson().toString()).first)
+        assertFalse(config.cloud.on)
     }
 
     @Test

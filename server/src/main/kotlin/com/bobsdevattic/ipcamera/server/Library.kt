@@ -6,7 +6,6 @@ import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
-import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -18,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
  * What was recorded: files of about a minute for each camera, and for each detection a photo and a clip. File names
  * have the time in UTC, so that nothing is overwritten when the clocks go back.
  */
-class Library(private val root: File) {
+class Library(private val root: File, private val bell: Bell = Bell()) {
     private class Segment(val file: File, val start: Long, val end: Long, val size: Long)
 
     private val segments = ConcurrentHashMap<String, TreeMap<Long, Segment>>()
@@ -26,28 +25,19 @@ class Library(private val root: File) {
     val sightings = Sightings(File(root, "sightings"))
     private val eventSizes = HashMap<Long, Long>()
     private val eventList = File(root, "events.jsonl")
-    private val lock = Object()
-    private var last = 0L
+    private val lock = Any()
+
+    /** Called with each recording that is finished. */
+    var onRecording: (cameraId: String, file: File, start: Long) -> Unit = { _, _, _ -> }
 
     init {
-        makeFolder(root)
-        makeFolder(File(root, RECORDINGS))
-        makeFolder(File(root, EVENTS))
+        listOf(root, File(root, RECORDINGS), File(root, EVENTS)).forEach(Shelves::tryFolder)
         File(root, RECORDINGS).listFiles().orEmpty().filter { it.isDirectory }.forEach(::loadSegments)
         loadEvents()
     }
 
-    private fun makeFolder(folder: File) {
-        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("The folder ${folder.path} could not be made.")
-        // A folder can exist and still belong to someone else.
-        val test = File(folder, ".test")
-        try {
-            test.writeText("")
-        } catch (_: IOException) {
-            throw IOException("The server may not write to ${folder.path}.")
-        }
-        test.delete()
-    }
+    /** Fails if the folder is gone or cannot be written to. */
+    fun check() = Shelves.tryFolder(root)
 
     /** Where the camera's recordings go. */
     fun folder(cameraId: String): File = File(File(root, RECORDINGS), cameraId).also { it.mkdirs() }
@@ -72,6 +62,7 @@ class Library(private val root: File) {
         val end = file.lastModified().coerceIn(start + 1, start + LONGEST_MS)
         val list = segments.computeIfAbsent(cameraId) { TreeMap() }
         synchronized(list) { list[start] = Segment(file, start, end, size) }
+        onRecording(cameraId, file, start)
     }
 
     fun segments(cameraId: String, from: Long, to: Long): List<ServerSegment> =
@@ -94,7 +85,7 @@ class Library(private val root: File) {
         for (line in eventList.readLines()) {
             // The last line may be cut off after a power failure.
             val event = runCatching { ServerEvent.from(JSONObject(line)) }.getOrNull() ?: continue
-            last = maxOf(last, event.id)
+            bell.known(event.id)
             if (photo(event.id).exists() || clip(event.id).exists()) events[event.id] = event.copy(clip = clip(event.id).exists())
         }
         events.keys.forEach { eventSizes[it] = photo(it).length() + clip(it).length() }
@@ -105,20 +96,15 @@ class Library(private val root: File) {
 
     fun clip(id: Long) = File(File(root, EVENTS), "$id.mp4")
 
-    val lastEvent: Long get() = synchronized(lock) { last }
-
     /** Keeps a detection with its [photo], and wakes up whoever waits for news. [make] gets its number. */
     fun addEvent(photo: ByteArray, make: (id: Long) -> ServerEvent): ServerEvent = synchronized(lock) {
-        // Never lower than before, even if all events were deleted, because phones ask for higher ones.
-        val event = make(maxOf(last + 1, System.currentTimeMillis()))
+        val event = make(bell.next())
         photo(event.id).writeBytes(photo)
         eventList.appendText("${event.toJson()}\n")
-        last = event.id
         events[event.id] = event
         eventSizes[event.id] = photo.size.toLong()
-        lock.notifyAll()
         event
-    }
+    }.also { bell.ring() }
 
     /** The event's clip is ready. */
     fun clipReady(id: Long) = synchronized(lock) {
@@ -151,16 +137,10 @@ class Library(private val root: File) {
         clip(id).delete()
     }
 
-    /** Events after [after], as soon as there are any, or nothing after [waitMs]. */
-    fun news(after: Long, waitMs: Long): List<ServerEvent> = synchronized(lock) {
-        val end = System.nanoTime() + waitMs * 1_000_000
-        while (last <= after) {
-            val left = (end - System.nanoTime()) / 1_000_000
-            if (left <= 0) break
-            lock.wait(left)
-        }
-        events.tailMap(after, false).values.toList().takeLast(MOST_NEWS)
-    }
+    fun eventsAfter(id: Long): List<ServerEvent> = synchronized(lock) { events.tailMap(id, false).values.toList() }
+
+    fun deleteEventsBefore(time: Long) =
+        synchronized(lock) { events.values.filter { it.time < time } }.forEach { deleteEvent(it.id) }
 
     val usedBytes: Long
         get() = segments.values.sumOf { list -> synchronized(list) { list.values.sumOf { it.size } } } +
@@ -169,21 +149,26 @@ class Library(private val root: File) {
     /**
      * Deletes what is oldest until at most [limit] bytes are used and [minFree] are free on the disk. Recordings go
      * first, as detections are worth more, unless those take up more than half. Recordings that end before [stale] go in any case.
+     * Returns false if other things fill the disk. If it [mayGiveUp], nothing is deleted in vain then.
      */
-    fun prune(limit: Long, minFree: Long, stale: Long = 0) {
+    fun prune(limit: Long, minFree: Long, stale: Long = 0, mayGiveUp: Boolean = false): Boolean {
         while (true) {
             val (camera, oldest) = oldest() ?: break
             if (oldest.end >= stale) break
             delete(camera, oldest)
         }
-        while (usedBytes > limit || root.usableSpace < minFree) {
+        while (true) {
+            val used = usedBytes
+            val missing = minFree - root.usableSpace
+            if (mayGiveUp && used <= limit && missing > used) return false
+            if (used <= limit && missing <= 0) return true
             val eventBytes = synchronized(lock) { eventSizes.values.sum() }
             val segment = oldest()
             val event = synchronized(lock) { events.keys.firstOrNull() }
             when {
                 event != null && (segment == null || eventBytes > limit / 2) -> deleteEvent(event)
                 segment != null -> delete(segment.first, segment.second)
-                else -> if (!sightings.deleteOldest()) return
+                else -> if (!sightings.deleteOldest()) return missing <= 0
             }
         }
     }
@@ -205,7 +190,6 @@ class Library(private val root: File) {
 
         /** A recording's length depends on the camera's key frames, but is never near this. */
         private const val LONGEST_MS = 5 * 60_000L
-        private const val MOST_NEWS = 20
         private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
         private fun startOf(file: File): Long? = runCatching {

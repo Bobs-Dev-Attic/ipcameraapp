@@ -24,6 +24,8 @@ Type: filesandordirs; Name: "{app}\program"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\ffmpeg"
 Type: filesandordirs; Name: "{app}\native"
+Type: filesandordirs; Name: "{app}\models"
+Type: filesandordirs; Name: "{app}\rclone"
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -35,7 +37,7 @@ Name: "{commonappdata}\IPCameraServer"
 Name: "{autoprograms}\IP Camera Server"; Filename: "http://localhost:8780/"
 
 [Run]
-; Only the service (S-1-5-19), Windows (S-1-5-18) and administrators may read the settings, which hold camera passwords.
+; Only the service (S-1-5-19), Windows (S-1-5-18) and administrators may read the settings, which hold the passwords of cameras, email and the cloud.
 Filename: "{sys}\icacls.exe"; Parameters: """{commonappdata}\IPCameraServer"" /inheritance:r /grant:r ""*S-1-5-19:(OI)(CI)F"" ""*S-1-5-18:(OI)(CI)F"" ""*S-1-5-32-544:(OI)(CI)F"""; Flags: runhidden
 Filename: "{app}\service.exe"; Parameters: "install"; Flags: runhidden; StatusMsg: "Setting up the service..."; Check: not ServiceExists
 ; An account with few rights, as the server handles data from the network.

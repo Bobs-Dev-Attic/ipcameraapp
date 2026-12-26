@@ -18,8 +18,18 @@ class Senses(val eyes: Eyes, val ears: Ears, val closeups: Closeups) : AutoClose
     }
 }
 
-/** Runs a [CameraWorker] for each camera, makes clips of what they detect and keeps the disk from filling up. */
-class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val senses: Senses) : AutoCloseable {
+/**
+ * Runs a [CameraWorker] for each camera, makes clips of what they detect, keeps the disk from filling up and passes on
+ * copies and emails.
+ */
+class Engine(
+    private val config: Config,
+    private val ffmpeg: Ffmpeg,
+    private val senses: Senses,
+    private val rclone: Rclone,
+    outboxFile: File,
+    private val minFree: Long = MIN_FREE,
+) : AutoCloseable {
     private class Pending(val event: ServerEvent, val from: Long, val to: Long)
 
     private val workers = LinkedHashMap<String, CameraWorker>()
@@ -28,23 +38,102 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
     private val pace = Pace()
     private val housekeeping = Executors.newSingleThreadScheduledExecutor()
 
-    /** Null if the folder cannot be used. */
+    private val sweeping = Executors.newSingleThreadScheduledExecutor()
+
+    val outbox = Outbox(outboxFile) { local, name -> config.cloud.let { rclone.copy(local, it.folder, name, it.megabits) } }
+    val mailer = Mailer({ config.mail }, ::find)
+    private val troubles = Troubles { text, now ->
+        log(text)
+        mailer.onNote(text, now)
+    }
+
     @Volatile
-    var library: Library? = null
+    var shelves = openShelves()
         private set
 
-    /** What keeps the server from saving. */
-    @Volatile
-    var problem: String? = null
-        private set
+    /** What the user should know about, or null. */
+    val problem: String?
+        get() = listOfNotNull(
+            shelves.problem,
+            outbox.problem?.takeIf { config.cloud.on }?.let { "Copying to the cloud fails: $it" },
+            mailer.problem?.let { "Emails cannot be sent: $it" },
+        ).joinToString(" ").ifEmpty { null }
 
     fun start() {
         ffmpeg.endLeftovers()
-        openLibrary()
+        shelves.check()
+        shelves.problem?.let { log(it) }
         useModels()
         sync()
         housekeeping.scheduleWithFixedDelay({ quietly("clips") { makeClips() } }, 5, 5, TimeUnit.SECONDS)
+        housekeeping.scheduleWithFixedDelay({ quietly("checking") { check() } }, 5, 5, TimeUnit.SECONDS)
         housekeeping.scheduleWithFixedDelay({ quietly("cleaning up") { prune() } }, 10, 30, TimeUnit.SECONDS)
+        // These wait for the internet, which must not hold up the rest.
+        sweeping.scheduleWithFixedDelay({ quietly("email") { mailer.tick(System.currentTimeMillis()) } }, 5, 5, TimeUnit.SECONDS)
+        sweeping.scheduleWithFixedDelay({ quietly("cleaning up the cloud") { deleteOldCopies() } }, 10, 12 * 60, TimeUnit.MINUTES)
+    }
+
+    private fun openShelves() = Shelves({ config.storage }, minFree, ::onRecording)
+
+    private fun find(eventId: Long): Pair<ServerEvent, File>? {
+        val library = shelves.holding(eventId) ?: return null
+        return library.event(eventId)?.let { it to library.photo(eventId) }
+    }
+
+    /** Goes to the spare folder or back if necessary, and notices what does not work. */
+    private fun check() {
+        val shelves = shelves
+        val moved = shelves.check()
+        if (moved) sync()
+        val now = System.currentTimeMillis()
+        troubles.update("Storage", shelves.problem, 0, now)
+        troubles.update("Copies to the cloud", outbox.problem?.takeIf { config.cloud.on }, HOUR_MS, now)
+        for (camera in states()) {
+            // If there is no folder, that is the trouble, and not every camera.
+            if (shelves.active != null) troubles.update(camera.name, camera.state.takeIf { !camera.recording }, CAMERA_PATIENCE_MS, now)
+        }
+    }
+
+    private fun onRecording(cameraId: String, file: File, start: Long) {
+        if (!config.cloud.on || !config.cloud.recordings) return
+        val name = config.cameras.find { it.id == cameraId }?.name ?: return
+        outbox.add(file, Outbox.nameFor("Recordings", start, name, "mp4"), later = true)
+    }
+
+    private fun copyEvent(event: ServerEvent, file: File, type: String) {
+        if (config.cloud.on && config.cloud.detections) {
+            outbox.add(file, Outbox.nameFor("Detections", event.time, "${event.camera}, ${event.message}", type))
+        }
+    }
+
+    private fun deleteOldCopies() {
+        val cloud = config.cloud
+        if (!cloud.on || cloud.keepDays == 0) return
+        for (kind in listOf("Detections", "Faces", "Plates", "Recordings")) {
+            // A folder that was never needed is not there.
+            runCatching { rclone.deleteOld(cloud.folder, kind, cloud.keepDays) }
+        }
+    }
+
+    /** Fails and changes nothing if the service cannot be used. [secrets] are the passwords that were entered. */
+    fun changeCloud(new: CloudSettings, secrets: Map<String, String>) {
+        val old = config.cloud
+        val same = new.kind == old.kind && new.values == old.values
+        if (new.on) rclone.connect(new.kind, new.values, secrets, new.folder, same)
+        config.changeCloud(new)
+        // What waits was meant for the old place, whoever that belongs to.
+        if (!new.on || !same) outbox.clear() else outbox.hurry()
+    }
+
+    fun forgetCloud() {
+        config.changeCloud(CloudSettings())
+        outbox.clear()
+        rclone.forget()
+    }
+
+    fun changeMail(new: MailSettings) {
+        config.changeMail(new)
+        mailer.reset()
     }
 
     private fun quietly(what: String, task: () -> Unit) = try {
@@ -53,23 +142,12 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
         log("$what failed", e)
     }
 
-    private fun openLibrary() {
-        library = null
-        problem = null
-        try {
-            library = Library(File(config.storage.folder))
-        } catch (e: Exception) {
-            problem = e.message ?: "The folder cannot be used."
-            log("storage failed", e)
-        }
-    }
-
     /** Makes the workers match the settings. */
     @Synchronized
     fun sync() {
-        val shelf = library
+        val shelf = shelves.active
         val wanted = if (shelf == null) emptyMap() else config.cameras.associateBy { it.id }
-        val stopped = workers.filter { (id, worker) -> wanted[id] != worker.source || config.detection.of(id) != worker.look }
+        val stopped = workers.filter { (id, worker) -> wanted[id] != worker.source || config.detection.of(id) != worker.look || worker.library !== shelf }
         workers.keys.removeAll(stopped.keys)
         stopped.values.toList().parallelStream().forEach { it.close() }
         if (shelf == null) return
@@ -110,16 +188,18 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
     }
 
     fun changeStorage(new: StorageSettings) {
+        val old = config.storage
         // Tried first, so that a mistyped folder does not end the recording.
-        if (new.folder != config.storage.folder) Library(File(new.folder))
-        val moved = new.folder != config.storage.folder || library == null
+        if (new.folder != old.folder) Shelves.tryFolder(File(new.folder))
+        if (new.spare != old.spare && new.spare.isNotEmpty()) Shelves.tryFolder(File(new.spare))
+        val moved = new.folder != old.folder || new.spare != old.spare || shelves.active == null
         config.changeStorage(new)
         if (!moved) return
         synchronized(this) {
             workers.values.toList().parallelStream().forEach { it.close() }
             workers.clear()
             synchronized(pending) { pending.clear() }
-            openLibrary()
+            shelves = openShelves().also { it.check() }
         }
         sync()
     }
@@ -134,26 +214,30 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
             keep(camera, names, message, picture)
 
         override fun onFollowed(eventId: Long, seconds: Int, path: String) {
-            library?.changeEvent(eventId) {
+            shelves.holding(eventId)?.changeEvent(eventId) {
                 val paths = listOf(it.path, path).filter(String::isNotEmpty)
                 it.copy(seconds = maxOf(it.seconds, seconds), path = paths.joinToString(";"))
             }
         }
 
         override fun onCloseup(camera: Camera, closeup: Closeup) {
-            val shelf = library ?: return
-            shelf.sightings.add(closeup.picture) { id ->
+            val shelf = shelves.active ?: return
+            val sighting = shelf.sightings.add(closeup.picture) { id ->
                 ServerSighting(id, closeup.kind, camera.id, camera.name, System.currentTimeMillis(), closeup.text, closeup.eventId ?: 0)
             }
             log("${camera.name}: kept a ${closeup.kind}")
+            if (config.cloud.on && config.cloud.sightings) {
+                val kind = if (closeup.kind == ServerSighting.PLATE) "Plates" else "Faces"
+                outbox.add(shelf.sightings.photo(sighting.id), Outbox.nameFor(kind, sighting.time, "${camera.name} ${closeup.text}", "jpg"))
+            }
             if (closeup.text.isEmpty() || closeup.eventId == null) return
-            shelf.changeEvent(closeup.eventId) { it.copy(message = "${it.message}, plate ${closeup.text}") }
+            shelves.holding(closeup.eventId)?.changeEvent(closeup.eventId) { it.copy(message = "${it.message}, plate ${closeup.text}") }
         }
     }
 
     /** Returns the new event's number, or null if it is too early for another one. */
     private fun keep(camera: Camera, names: List<String>, message: String, picture: Picture): Long? {
-        val shelf = library ?: return null
+        val shelf = shelves.active ?: return null
         val now = System.currentTimeMillis()
         val event = synchronized(pending) {
             val alert = pace.take(camera, names == listOf(MotionSettings.LABEL), now) ?: return null
@@ -162,12 +246,15 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
             }.also { pending.add(Pending(it, now - camera.record.before * 1_000L, now + camera.record.length * 1_000L)) }
         }
         log("${camera.name}: ${event.message}")
+        // Before the clip, which takes a while: the photo should be safe even if the PC is stolen.
+        copyEvent(event, shelf.photo(event.id), "jpg")
+        mailer.onEvent(event, names, now)
         return event.id
     }
 
     /** Cuts the clips whose recordings are complete. */
     private fun makeClips() {
-        val shelf = library ?: return
+        val shelf = shelves
         val now = System.currentTimeMillis()
         val ready = synchronized(pending) {
             val done = pending.filter {
@@ -181,31 +268,38 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
         for (clip in ready) {
             val files = shelf.files(clip.event.cameraId, clip.from, clip.to)
             if (files.isEmpty()) continue
+            val library = shelf.holding(clip.event.id) ?: continue
             quietly("a clip") {
-                ffmpeg.cut(files, clip.from, clip.to, shelf.clip(clip.event.id))
-                shelf.clipReady(clip.event.id)
+                ffmpeg.cut(files, clip.from, clip.to, library.clip(clip.event.id))
+                library.clipReady(clip.event.id)
+                library.event(clip.event.id)?.let { copyEvent(it, library.clip(it.id), "mp4") }
             }
         }
     }
 
     private fun prune() {
-        val shelf = library ?: return
-        val stale = if (config.storage.always) 0 else System.currentTimeMillis() - KEPT_FOR_CLIPS_MS
-        shelf.prune(config.storage.limitGb * GIGABYTE, MIN_FREE, stale)
-        shelf.sightings.deleteBefore(System.currentTimeMillis() - config.detection.keepDays * 86_400_000L)
+        val now = System.currentTimeMillis()
+        shelves.prune(now, KEPT_FOR_CLIPS_MS)
+        shelves.deleteSightingsBefore(now - config.detection.keepDays * Shelves.DAY_MS)
     }
 
     override fun close() {
         housekeeping.shutdownNow()
+        sweeping.shutdownNow()
+        rclone.cancelSignIn()
         synchronized(this) {
             workers.values.toList().parallelStream().forEach { it.close() }
             workers.clear()
         }
+        // Last, so that it still notes the recordings that have just ended.
+        outbox.close()
     }
 
     companion object {
         const val GIGABYTE = 1024L * 1024 * 1024
         private const val MIN_FREE = 5 * GIGABYTE
+        private const val HOUR_MS = 3_600_000L
+        private const val CAMERA_PATIENCE_MS = 5 * 60_000L
         private const val GIVE_UP_MS = 3 * 60_000L
 
         /** Clips are cut from the last few minutes, so those are always there. */
