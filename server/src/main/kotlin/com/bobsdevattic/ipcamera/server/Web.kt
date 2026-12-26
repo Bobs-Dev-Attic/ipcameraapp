@@ -1,17 +1,16 @@
 package com.bobsdevattic.ipcamera.server
 
+import com.bobsdevattic.ipcamera.Detected
 import com.bobsdevattic.ipcamera.Pairing
 import com.bobsdevattic.ipcamera.ServerEvent
 import com.bobsdevattic.ipcamera.ServerLink
+import com.bobsdevattic.ipcamera.ServerSighting
 import com.bobsdevattic.ipcamera.cameraFrom
 import com.bobsdevattic.ipcamera.server.CameraDesk.Companion.samePlace
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
 import com.sun.net.httpserver.HttpsServer
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -19,10 +18,14 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Ends a request with an HTTP status and words for the user. */
 class Refused(val status: Int, message: String) : Exception(message)
@@ -150,7 +153,16 @@ class Web(
         val path = exchange.requestURI.path
         when ("${exchange.requestMethod} $path") {
             "GET /" -> exchange.sendBytes(resource("index.html"), "text/html; charset=utf-8")
+            "GET /live.js", "GET /recordings.js" -> exchange.sendBytes(resource(path.drop(1)), "text/javascript; charset=utf-8")
             "GET /setup" -> exchange.send(setup())
+            "POST /exports" -> exchange.send(JSONObject().put("id", export(JSONObject(exchange.text()))))
+            "POST /plates" -> {
+                val json = JSONObject(exchange.text())
+                val text = DetectionSettings.plate(json.getString("text"))
+                if (text.length !in 2..12) throw Refused(400, "Enter the letters and digits of the plate.")
+                engine.flagPlate(text, json.optString("note").trim().take(60))
+                exchange.done()
+            }
             "POST /pairing" -> {
                 desk.open()
                 exchange.done()
@@ -166,7 +178,9 @@ class Web(
             "POST /cameras/find" -> exchange.send(JSONObject().put("found", cameraDesk.find()))
             "POST /cameras" -> exchange.send(JSONObject().put("message", cameraDesk.add(JSONObject(exchange.text()))))
             "PUT /detection" -> {
-                engine.changeDetection(DetectionSettings.from(JSONObject(exchange.text())))
+                val new = DetectionSettings.from(JSONObject(exchange.text()))
+                // Flagged plates have their own place on the page.
+                engine.changeDetection(new.copy(flaggedPlates = config.detection.flaggedPlates))
                 exchange.done()
             }
             "PUT /storage" -> {
@@ -209,13 +223,30 @@ class Web(
                 exchange.done()
             }
             else -> {
-                val camera = Regex("/cameras/([^/]+)/(settings|picture)").matchEntire(path)?.destructured
+                val camera = Regex("/cameras/([^/]+)/(settings|picture|live|now|watching)").matchEntire(path)?.destructured
                 when {
                     exchange.requestMethod == "DELETE" && path.startsWith("/phones/") -> {
                         config.removePhone(path.removePrefix("/phones/"))
                         exchange.done()
                     }
+                    exchange.requestMethod == "DELETE" && path.startsWith("/plates/") -> {
+                        engine.unflagPlate(path.removePrefix("/plates/"))
+                        exchange.done()
+                    }
+                    exchange.requestMethod == "PUT" && path.startsWith("/sightings/") -> {
+                        flag(path.removePrefix("/sightings/"), JSONObject(exchange.text()).getBoolean("flagged"))
+                        exchange.done()
+                    }
+                    exchange.requestMethod == "GET" && path.startsWith("/exports/") ->
+                        exchange.sendFile(engine.exports.file(path.removePrefix("/exports/")), "video/mp4", exchange.query()["name"])
+                    exchange.requestMethod == "GET" && path.startsWith("/converted/") -> converted(exchange, path)
                     camera == null -> common(exchange)
+                    exchange.requestMethod == "PUT" && camera.component2() == "watching" -> {
+                        cameraDesk.watch(camera.component1(), JSONObject(exchange.text()))
+                        exchange.done()
+                    }
+                    exchange.requestMethod == "GET" && camera.component2() == "now" -> exchange.send(now(camera.component1()))
+                    exchange.requestMethod == "GET" && camera.component2() == "live" -> live(exchange, camera.component1())
                     exchange.requestMethod == "PUT" && camera.component2() == "settings" ->
                         exchange.send(JSONObject().put("message", cameraDesk.change(camera.component1(), JSONObject(exchange.text()))))
                     exchange.requestMethod == "GET" && camera.component2() == "picture" ->
@@ -223,6 +254,63 @@ class Web(
                     else -> throw Refused(405, "Not possible.")
                 }
             }
+        }
+    }
+
+    /** The camera's video, as pictures that each replace the last. */
+    private fun live(exchange: HttpExchange, id: String) {
+        exchange.responseHeaders.set("Content-Type", "multipart/x-mixed-replace; boundary=${Ffmpeg.LIVE_BOUNDARY}")
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        var begun = false
+        try {
+            engine.live(id, exchange.query()["sharp"] == "1") { bytes, count ->
+                if (!begun) exchange.sendResponseHeaders(200, 0)
+                begun = true
+                exchange.responseBody.write(bytes, 0, count)
+                exchange.responseBody.flush()
+            }
+        } catch (e: IOException) {
+            if (!begun) throw Refused(503, e.message.orEmpty())
+        }
+    }
+
+    private fun now(id: String): JSONObject {
+        val state = engine.states().find { it.id == id } ?: throw Refused(404, "No such camera.")
+        val found = engine.objects(id)
+        fun boxes(objects: List<Detected>, counts: Boolean) = objects.map {
+            JSONObject().put("name", it.name).put("score", Math.round(it.score * 100)).put("counts", counts)
+                .put("box", JSONArray(listOf(it.left, it.top, it.right, it.bottom).map { edge -> Math.round(edge * 1_000) }))
+        }
+        return JSONObject().put("state", state.state).put("recording", state.recording).put("looking", found != null)
+            .put("objects", JSONArray(boxes(found?.counting.orEmpty(), true) + boxes(found?.outside.orEmpty(), false)))
+    }
+
+    private fun export(json: JSONObject): String {
+        val from = json.getLong("from")
+        val to = json.getLong("to")
+        val convert = json.optBoolean("convert")
+        val most = if (convert) MOST_CONVERTED_MINUTES else MOST_EXPORTED_MINUTES
+        if (to <= from) throw Refused(400, "The end must be after the start.")
+        if (to - from > most * 60_000L) throw Refused(400, "Choose at most $most minutes at a time.")
+        val files = library().files(json.getString("camera"), from, to)
+        if (files.isEmpty()) throw Refused(404, "Nothing was recorded then, or it was deleted.")
+        return tell { engine.exports.make(files, from, to, convert) }
+    }
+
+    private fun converted(exchange: HttpExchange, path: String) {
+        val (id, start) = Regex("/converted/([A-Za-z0-9-]{1,64})/(\\d{1,15})").matchEntire(path)?.destructured ?: throw Refused(404, "Not found.")
+        val file = library().file(id, start.toLong()) ?: throw Refused(404, "It was deleted.")
+        exchange.sendFile(tell { engine.exports.playable(file, id, start.toLong()) }, "video/mp4")
+    }
+
+    /** Flagging the picture of a plate flags the plate, wherever it is seen. A face is not recognised, so only the picture is kept. */
+    private fun flag(id: String, flagged: Boolean) {
+        val shelves = library()
+        val sighting = id.toLongOrNull()?.let(shelves::sighting) ?: throw Refused(404, "It was deleted.")
+        when {
+            sighting.kind != ServerSighting.PLATE -> shelves.flag(flagged) { it.id == sighting.id }
+            flagged -> engine.flagPlate(sighting.text, config.detection.flagged(sighting.text)?.second.orEmpty())
+            else -> engine.unflagPlate(sighting.text)
         }
     }
 
@@ -295,6 +383,8 @@ class Web(
                 if (start == null) {
                     val list = shelf.segments(id, number("from"), number("to"))
                     exchange.send(JSONArray(list.map { JSONArray(listOf(it.start, it.end)) }).toString())
+                } else if (start == "marks") {
+                    exchange.sendBytes(shelf.marks(id, number("from"), number("to")).toByteArray(), "text/plain; charset=utf-8")
                 } else {
                     exchange.sendFile(start.toLongOrNull()?.let { shelf.file(id, it) }, "video/mp4")
                 }
@@ -340,7 +430,7 @@ class Web(
             id != null -> return exchange.sendFile(all.sightingPhoto(id), "image/jpeg")
             method == "DELETE" -> all.deleteSightings(query["kind"] ?: throw Refused(400, "kind is missing."))
             else -> {
-                val list = all.sightings(query["kind"], query["text"].orEmpty(), MOST_SIGHTINGS)
+                val list = all.sightings(query["kind"], query["text"].orEmpty(), MOST_SIGHTINGS, query["flagged"] == "1")
                 return exchange.send(JSONObject().put("sightings", JSONArray(list.map { it.toJson() })))
             }
         }
@@ -388,6 +478,8 @@ class Web(
         val VERSION = resource("version.txt").toString(Charsets.UTF_8).trim()
         private const val MOST_WAIT_SECONDS = 15 * 60L
         private const val MOST_SIGHTINGS = 200
+        private const val MOST_EXPORTED_MINUTES = 240
+        private const val MOST_CONVERTED_MINUTES = 60
         private const val MOST_REQUEST = 200_000
 
         /** Camera numbers become folder names. */
@@ -422,13 +514,18 @@ class Web(
         }
 
         /** Sends a file, or the part that a player asked for. */
-        private fun HttpExchange.sendFile(file: File?, type: String) {
+        private fun HttpExchange.sendFile(file: File?, type: String, name: String? = null) {
             if (file == null || !file.isFile) throw Refused(404, "It was deleted.")
             RandomAccessFile(file, "r").use { input ->
                 val size = input.length()
                 val range = parseRange(requestHeaders.getFirst("Range"), size)
                 responseHeaders.set("Content-Type", type)
                 responseHeaders.set("Accept-Ranges", "bytes")
+                if (name != null) {
+                    // Saves it under this name instead of showing it.
+                    val encoded = URLEncoder.encode(name, Charsets.UTF_8).replace("+", "%20")
+                    responseHeaders.set("Content-Disposition", "attachment; filename*=UTF-8''$encoded")
+                }
                 responseHeaders.set("Cache-Control", "no-store")
                 if (range != null && range.isEmpty()) {
                     responseHeaders.set("Content-Range", "bytes */$size")

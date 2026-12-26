@@ -150,8 +150,16 @@ class Shelves(
 
     fun file(cameraId: String, start: Long): File? = all.firstNotNullOfOrNull { it.file(cameraId, start) }
 
-    fun sightings(kind: String?, text: String, most: Int): List<ServerSighting> =
-        all.flatMap { it.sightings.find(kind, text, most) }.sortedByDescending { it.id }.take(most)
+    fun marks(cameraId: String, from: Long, to: Long): String = all.joinToString("") { it.marks.read(cameraId, from, to) }
+
+    fun pruneMarks(now: Long) = all.forEach { it.pruneMarks(now) }
+
+    fun flag(flagged: Boolean, which: (ServerSighting) -> Boolean) = all.forEach { it.sightings.flag(flagged, which) }
+
+    fun sighting(id: Long): ServerSighting? = all.firstNotNullOfOrNull { it.sightings.find(id) }
+
+    fun sightings(kind: String?, text: String, most: Int, flagged: Boolean = false): List<ServerSighting> =
+        all.flatMap { it.sightings.find(kind, text, most, flagged) }.sortedByDescending { it.id }.take(most)
 
     fun sightingPhoto(id: Long): File? = all.map { it.sightings.photo(id) }.find { it.isFile }
 

@@ -1,11 +1,14 @@
 package com.bobsdevattic.ipcamera.server
 
 import com.bobsdevattic.ipcamera.Camera
+import com.bobsdevattic.ipcamera.Found
 import com.bobsdevattic.ipcamera.MotionSettings
 import com.bobsdevattic.ipcamera.ServerCamera
 import com.bobsdevattic.ipcamera.ServerEvent
 import com.bobsdevattic.ipcamera.ServerSighting
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -39,6 +42,9 @@ class Engine(
     private val housekeeping = Executors.newSingleThreadScheduledExecutor()
 
     private val sweeping = Executors.newSingleThreadScheduledExecutor()
+
+    val exports = Exports(File(outboxFile.absoluteFile.parentFile, "exports"), ffmpeg)
+    private val watched = ConcurrentHashMap.newKeySet<Process>()
 
     val outbox = Outbox(outboxFile) { local, name -> config.cloud.let { rclone.copy(local, it.folder, name, it.megabits) } }
     val mailer = Mailer({ config.mail }, ::find)
@@ -207,6 +213,70 @@ class Engine(
     /** What a camera shows now, as a small JPEG, if its video is being looked at. */
     fun preview(cameraId: String): ByteArray? = synchronized(this) { workers[cameraId] }?.preview()
 
+    /** What is in the camera's picture now, or null if nobody is looking for objects there. */
+    fun objects(cameraId: String): Found? = synchronized(this) { workers[cameraId] }?.objects()
+
+    /** Passes on the camera's video until [send] fails, because the browser is gone, or the camera does not come back. */
+    fun live(cameraId: String, sharp: Boolean, send: (ByteArray, Int) -> Unit) {
+        var failures = 0
+        while (failures < LIVE_TRIES) {
+            // After a change of settings there is another one.
+            val worker = synchronized(this) { workers[cameraId] } ?: throw IOException("The camera is not in use.")
+            var any = false
+            try {
+                val process = worker.live(sharp)
+                watched += process
+                try {
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val count = process.inputStream.read(buffer)
+                        if (count < 0) break
+                        any = true
+                        try {
+                            send(buffer, count)
+                        } catch (e: IOException) {
+                            throw Left(e)
+                        }
+                    }
+                } finally {
+                    process.destroyForcibly()
+                    watched -= process
+                }
+            } catch (_: Left) {
+                return
+            } catch (e: IOException) {
+                if (failures == LIVE_TRIES - 1) throw e
+            }
+            failures = if (any) 1 else failures + 1
+            Thread.sleep(1_000L * failures)
+        }
+    }
+
+    private class Left(cause: IOException) : Exception(cause)
+
+    /** Changes a camera and what the PC does with it in one step. */
+    @Synchronized
+    fun changeCamera(camera: Camera, look: CameraLook) {
+        config.putCamera(camera)
+        changeDetection(config.detection.let { it.copy(cameras = it.cameras + (camera.id to look)) })
+    }
+
+    /** Flags a plate, so that it alerts whenever it is seen, or changes its note. */
+    @Synchronized
+    fun flagPlate(text: String, note: String) {
+        val detection = config.detection
+        val others = detection.flaggedPlates.filterKeys { !DetectionSettings.samePlate(it, text) }
+        config.changeDetection(detection.copy(flaggedPlates = others + (text to note)))
+        shelves.flag(true) { it.kind == ServerSighting.PLATE && DetectionSettings.samePlate(it.text, text) }
+    }
+
+    @Synchronized
+    fun unflagPlate(text: String) {
+        val detection = config.detection
+        config.changeDetection(detection.copy(flaggedPlates = detection.flaggedPlates.filterKeys { !DetectionSettings.samePlate(it, text) }))
+        shelves.flag(false) { it.kind == ServerSighting.PLATE && DetectionSettings.samePlate(it.text, text) }
+    }
+
     /** Connects to a camera anew, even if it has refused the login before. */
     @Synchronized
     fun restart(cameraId: String) {
@@ -232,8 +302,19 @@ class Engine(
 
         override fun onCloseup(camera: Camera, closeup: Closeup) {
             val shelf = shelves.active ?: return
+            val isPlate = closeup.kind == ServerSighting.PLATE
+            val flagged = if (isPlate) config.detection.flagged(closeup.text) else null
+            val look = config.detection.of(camera.id)
+            val alert = when {
+                flagged != null -> "flagged plate ${closeup.text}" + if (flagged.second.isEmpty()) "" else " (${flagged.second})"
+                isPlate && look.alertPlates -> "plate ${closeup.text}"
+                !isPlate && look.alertFaces -> "face"
+                else -> null
+            }
+            val now = System.currentTimeMillis()
+            val event = alert?.let { addEvent(shelf, camera, listOf(if (isPlate) "license plate" else "face"), it, closeup.picture, true, now) }
             val sighting = shelf.sightings.add(closeup.picture) { id ->
-                ServerSighting(id, closeup.kind, camera.id, camera.name, System.currentTimeMillis(), closeup.text, closeup.eventId ?: 0)
+                ServerSighting(id, closeup.kind, camera.id, camera.name, now, closeup.text, closeup.eventId ?: event?.id ?: 0, flagged != null)
             }
             log("${camera.name}: kept a ${closeup.kind}")
             if (config.cloud.on && config.cloud.sightings) {
@@ -249,9 +330,13 @@ class Engine(
     private fun keep(camera: Camera, names: List<String>, message: String, picture: Picture): Long? {
         val shelf = shelves.active ?: return null
         val now = System.currentTimeMillis()
+        val alert = synchronized(pending) { pace.take(camera, names == listOf(MotionSettings.LABEL), now) } ?: return null
+        return addEvent(shelf, camera, names, message, picture.jpeg(camera), alert, now).id
+    }
+
+    private fun addEvent(shelf: Library, camera: Camera, names: List<String>, message: String, photo: ByteArray, alert: Boolean, now: Long): ServerEvent {
         val event = synchronized(pending) {
-            val alert = pace.take(camera, names == listOf(MotionSettings.LABEL), now) ?: return null
-            shelf.addEvent(picture.jpeg(camera)) { id ->
+            shelf.addEvent(photo) { id ->
                 ServerEvent(id, camera.id, camera.name, now, names.take(3).joinToString(), message, alert)
             }.also { pending.add(Pending(it, now - camera.record.before * 1_000L, now + camera.record.length * 1_000L)) }
         }
@@ -259,7 +344,7 @@ class Engine(
         // Before the clip, which takes a while: the photo should be safe even if the PC is stolen.
         copyEvent(event, shelf.photo(event.id), "jpg")
         mailer.onEvent(event, names, now)
-        return event.id
+        return event
     }
 
     /** Cuts the clips whose recordings are complete. */
@@ -290,6 +375,7 @@ class Engine(
     private fun prune() {
         val now = System.currentTimeMillis()
         shelves.prune(now, KEPT_FOR_CLIPS_MS)
+        shelves.pruneMarks(now)
         shelves.deleteSightingsBefore(now - config.detection.keepDays * Shelves.DAY_MS)
     }
 
@@ -297,6 +383,7 @@ class Engine(
         housekeeping.shutdownNow()
         sweeping.shutdownNow()
         rclone.cancelSignIn()
+        watched.forEach { it.destroyForcibly() }
         synchronized(this) {
             workers.values.toList().parallelStream().forEach { it.close() }
             workers.clear()
@@ -308,6 +395,7 @@ class Engine(
     companion object {
         const val GIGABYTE = 1024L * 1024 * 1024
         private const val MIN_FREE = 5 * GIGABYTE
+        private const val LIVE_TRIES = 4
         private const val HOUR_MS = 3_600_000L
         private const val CAMERA_PATIENCE_MS = 5 * 60_000L
         private const val GIVE_UP_MS = 3 * 60_000L

@@ -3,6 +3,17 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.36.0 - 2026-12-26
+
+- Windows server: live view of each camera on its page. Zoom with the wheel, two fingers or a double click, up to 12 times. It fetches the sharp picture when you zoom in, and shows the objects it sees
+- Draw where to trigger and where to ignore, and up to four trip wires, right on the live picture
+- Choose exactly what to detect, from all 80 kinds of object the models know
+- Faces and license plates can alert each time. Flag a plate, with a note such as "Neighbor", to be alerted whenever it is read. Flagged faces and plates are not deleted with the others. Faces are not recognised: the server does not know whose they are
+- A new Recordings tab: a timeline of the day with all detections, play, rewind, 10 seconds back and forward, picture by picture, speed from ¼ to 8 times, jump to a time or to the detection before or after, zoom, and save a photo
+- Marks objects in recordings made from this version on
+- Export any part of the recordings as a clip, also converted so that it plays everywhere
+- Recordings in H.265 now play in every browser: the server converts them where the browser cannot
+
 ## 0.35.0 - 2026-12-26
 
 - Windows server: its page now has tabs: Cameras, Events, Detection, Phones, Storage, Email and Updates. A dot shows where something is wrong or new

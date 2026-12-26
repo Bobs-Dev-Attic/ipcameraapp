@@ -51,6 +51,10 @@ A Windows 11 PC that is always on can record the cameras and detect objects, mot
 3. To see everything on your phone and get its alerts, choose **Connect a phone**. In the app, open the menu, choose
    **Windows server** and enter the address and code. The app can also hand over its cameras there.
 
+On the page, **Live** shows a camera's picture, which can be zoomed. Draw there where to trigger, add trip wires and choose
+what to detect. **Recordings** has a timeline to play a day, jump between detections, step through single pictures and
+export clips.
+
 Good to know:
 
 - The PC must not sleep. Set *Settings > System > Power > Sleep* to **Never** while plugged in.

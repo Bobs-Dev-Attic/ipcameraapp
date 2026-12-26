@@ -8,6 +8,7 @@ import com.bobsdevattic.ipcamera.Sensitivity
 import com.bobsdevattic.ipcamera.ServerClient
 import com.bobsdevattic.ipcamera.SoundGroup
 import com.bobsdevattic.ipcamera.SoundSettings
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -107,6 +108,23 @@ class LiveCheck {
         assertEquals(480, picture.width)
         waitFor("recording to play", 90) {
             page("GET", "/recordings/$id?from=${start - 60_000}&to=${start + 600_000}").takeIf { it.length > 5 }
+        }
+        val recorded = JSONArray(page("GET", "/recordings/$id?from=${start - 60_000}&to=${start + 600_000}")).getJSONArray(0)
+        // The live view: pictures one after the other.
+        URI("http://localhost:${Web.PAGE_PORT}/cameras/$id/live?sharp=1").toURL().openStream().use { video ->
+            val begin = video.readNBytes(20_000).toString(Charsets.ISO_8859_1)
+            assertTrue(begin.startsWith("--frame") && "image/jpeg" in begin)
+        }
+        // For browsers without H.265, and for clips that are to play everywhere.
+        fun isWhole(path: String): Boolean {
+            val file = File.createTempFile("played", ".mp4")
+            URI("http://localhost:${Web.PAGE_PORT}$path").toURL().openStream().use { input -> file.outputStream().use(input::copyTo) }
+            return Library.isWhole(file).also { file.delete() }
+        }
+        assertTrue(isWhole("/converted/$id/${recorded.getLong(0)}"))
+        for (convert in listOf(false, true)) {
+            val part = JSONObject().put("camera", id).put("from", recorded.getLong(0) + 1_000).put("to", recorded.getLong(1)).put("convert", convert)
+            assertTrue(isWhole("/exports/${JSONObject(page("POST", "/exports", part.toString())).getString("id")}?name=clip.mp4"))
         }
         page("DELETE", "/cameras/$id")
     }

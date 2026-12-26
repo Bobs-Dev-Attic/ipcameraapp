@@ -135,11 +135,10 @@ class Eyes(
         pace = 0f
     }
 
-    /** One at a time, because each already uses several processor cores. */
+    /** Looks for what is [wanted], or everything if that is empty. One at a time, because each already uses several processor cores. */
     @Synchronized
-    fun look(picture: Picture, camera: Camera): Found {
+    fun look(picture: Picture, camera: Camera, wanted: Set<String> = camera.detectGroups.flatMap { it.names }.toSet()): Found {
         val start = System.nanoTime()
-        val wanted = camera.detectGroups.flatMap { it.names }.toSet()
         val limit = if (camera.zone.isEverything) camera.detectMax else MAX_FOUND
         val objects = if (model == ObjectModel.STANDARD) standard(picture, camera, wanted, limit) else strong(picture, camera, wanted, limit)
         val took = (System.nanoTime() - start) / 1e6f

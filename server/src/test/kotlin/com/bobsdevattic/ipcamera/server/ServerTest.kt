@@ -198,7 +198,7 @@ class ServerTest {
     fun `detection can be set on the page`() {
         start()
         ServerClient(ServerClient.pair("127.0.0.1", code(), "x")).put(camera)
-        val look = CameraLook(follow = false, faces = true, sureness = 0.6f, groups = setOf(ObjectGroup.PEOPLE), sensitivity = Sensitivity.HIGH)
+        val look = CameraLook(follow = false, faces = true, sureness = 0.6f, kinds = setOf("person"), sensitivity = Sensitivity.HIGH)
         val new = DetectionSettings(ObjectModel.STRONG, SoundModel.STRONG, 7, mapOf(camera.id to look))
         assertEquals(200, page("PUT", "/detection", body = new.toJson().toString()).first)
         assertEquals(new, Config(folder.root.resolve("config.json"), folder.root).detection)
@@ -206,9 +206,72 @@ class ServerTest {
         // The app's own settings stay as they are.
         assertEquals(camera, config.cameras.single())
         val used = look.applyTo(camera)
-        assertEquals(setOf(ObjectGroup.PEOPLE), used.detectGroups)
         assertEquals(0.6f, used.detectThreshold)
         engine.changeDetection(DetectionSettings())
+    }
+
+    @Test
+    fun `groups from an older version become kinds`() {
+        val old = JSONObject().put("groups", org.json.JSONArray(listOf(ObjectGroup.PEOPLE.name, ObjectGroup.BAGS.name)))
+        assertEquals(setOf("person", "backpack", "handbag", "suitcase"), CameraLook.from(old).kinds)
+        assertNull(CameraLook.from(JSONObject()).kinds)
+    }
+
+    @Test
+    fun `zones, lines and kinds are set over the live picture`() {
+        start()
+        config.putCamera(camera)
+        engine.changeDetection(DetectionSettings(cameras = mapOf(camera.id to CameraLook(follow = false))))
+        val zone = Zone().painted(0.5f, 0.5f, ignore = true)
+        val body = JSONObject().put("detect", true).put("zone", zone.text()).put("wires", listOf("0.1,0.2,0.8,0.9,FORWARD", "0.1,0.1,0.11,0.1,BOTH", "9,9,1,1,BOTH", "x"))
+            .put("kinds", listOf("dog", "dragon")).put("plates", true).put("alertPlates", true)
+        assertEquals(200, page("PUT", "/cameras/${camera.id}/watching", body = body.toString()).first)
+        val saved = config.cameras.single()
+        assertEquals(camera.copy(detect = true, zone = zone, wires = listOf(TripWire(0.1f, 0.2f, 0.8f, 0.9f, CrossingWay.FORWARD))), saved)
+        assertEquals(CameraLook(follow = false, plates = true, alertPlates = true, kinds = setOf("dog")), config.detection.of(camera.id))
+        assertEquals(400, page("PUT", "/cameras/${camera.id}/watching", body = JSONObject().put("zone", Zone.NOTHING.text()).toString()).first)
+        assertEquals(403, page("PUT", "/cameras/${camera.id}/watching", header = false, body = body.toString()).first)
+        assertEquals(404, page("GET", "/cameras/other/now").first)
+        assertFalse(JSONObject(page("GET", "/cameras/${camera.id}/now").second).getBoolean("looking"))
+        // The camera answers nothing.
+        assertEquals(503, page("GET", "/cameras/${camera.id}/live").first)
+        for (file in listOf("live.js", "recordings.js")) assertEquals(200, page("GET", "/$file").first)
+    }
+
+    @Test
+    fun `flagged plates and faces are kept`() {
+        start()
+        val sightings = checkNotNull(engine.shelves.active).sightings
+        fun sight(kind: String, text: String) = sightings.add(byteArrayOf(7)) { ServerSighting(it, kind, camera.id, camera.name, it, text, 0) }.id
+        val face = sight(ServerSighting.FACE, "")
+        sight(ServerSighting.FACE, "")
+        val plate = sight(ServerSighting.PLATE, "7ABC1O3")
+        sight(ServerSighting.PLATE, "XYZ99")
+        assertEquals(200, page("POST", "/plates", body = JSONObject().put("text", "7abc-103").put("note", "Neighbor").toString()).first)
+        assertEquals(400, page("POST", "/plates", body = JSONObject().put("text", "?").toString()).first)
+        assertEquals("7ABC103" to "Neighbor", config.detection.flagged("7ABC1O3"))
+        assertEquals(200, page("PUT", "/sightings/$face", body = JSONObject().put("flagged", true).toString()).first)
+        // Saving the other settings leaves them alone.
+        page("PUT", "/detection", body = DetectionSettings(keepDays = 5).toJson().toString())
+        assertEquals(1, config.detection.flaggedPlates.size)
+        page("DELETE", "/sightings?kind=face")
+        page("DELETE", "/sightings?kind=plate")
+        sightings.deleteBefore(Long.MAX_VALUE)
+        assertEquals(listOf(plate, face), Sightings(folder.root.resolve("recordings/sightings")).find(null, "", 9, flagged = true).map { it.id })
+        page("PUT", "/sightings/$plate", body = JSONObject().put("flagged", false).toString())
+        assertEquals(emptyMap<String, String>(), config.detection.flaggedPlates)
+        assertFalse(checkNotNull(sightings.find(plate)).flagged)
+    }
+
+    @Test
+    fun `an export needs a part that was recorded`() {
+        start()
+        fun export(from: Long, to: Long) = page("POST", "/exports", body = JSONObject().put("camera", camera.id).put("from", from).put("to", to).toString()).first
+        assertEquals(400, export(2_000, 1_000))
+        assertEquals(400, export(0, 24 * 3_600_000))
+        assertEquals(404, export(0, 1_000))
+        assertEquals(404, page("GET", "/exports/..%2Fconfig").first)
+        assertEquals(404, page("GET", "/converted/${camera.id}/5").first)
     }
 
     private fun entered(port: Int, password: String = "secret", more: JSONObject.() -> Unit = {}) =

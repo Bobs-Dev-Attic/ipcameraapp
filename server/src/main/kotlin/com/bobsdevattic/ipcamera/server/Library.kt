@@ -23,6 +23,7 @@ class Library(private val root: File, private val bell: Bell = Bell()) {
     private val segments = ConcurrentHashMap<String, TreeMap<Long, Segment>>()
     private val events = TreeMap<Long, ServerEvent>()
     val sightings = Sightings(File(root, "sightings"))
+    val marks = Marks(File(root, "marks"))
     private val eventSizes = HashMap<Long, Long>()
     private val eventList = File(root, "events.jsonl")
     private val lock = Any()
@@ -171,6 +172,12 @@ class Library(private val root: File, private val bell: Bell = Bell()) {
                 else -> if (!sightings.deleteOldest()) return missing <= 0
             }
         }
+    }
+
+    /** Marks are of no use without the recording. */
+    fun pruneMarks(now: Long) = marks.cameras().forEach { camera ->
+        val oldest = segments[camera]?.let { list -> synchronized(list) { list.firstEntry()?.key } }
+        marks.deleteBefore(camera, oldest ?: (now - LONGEST_MS))
     }
 
     private fun oldest(): Pair<String, Segment>? =
