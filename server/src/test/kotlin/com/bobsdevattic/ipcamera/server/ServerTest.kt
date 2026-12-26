@@ -2,6 +2,7 @@ package com.bobsdevattic.ipcamera.server
 
 import com.bobsdevattic.ipcamera.AlertSettings
 import com.bobsdevattic.ipcamera.Camera
+import com.bobsdevattic.ipcamera.CameraBrand
 import com.bobsdevattic.ipcamera.CrossingWay
 import com.bobsdevattic.ipcamera.NotPaired
 import com.bobsdevattic.ipcamera.ObjectGroup
@@ -11,6 +12,7 @@ import com.bobsdevattic.ipcamera.ServerClient
 import com.bobsdevattic.ipcamera.ServerEvent
 import com.bobsdevattic.ipcamera.ServerSegment
 import com.bobsdevattic.ipcamera.ServerSighting
+import com.bobsdevattic.ipcamera.SoundGroup
 import com.bobsdevattic.ipcamera.StreamType
 import com.bobsdevattic.ipcamera.TripWire
 import com.bobsdevattic.ipcamera.WrongServer
@@ -55,7 +57,7 @@ class ServerTest {
         engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), senses, rclone, folder.root.resolve("outbox.jsonl"))
             .also { closing.add(it) }
         engine.start()
-        return Web(config, engine, rclone, Identity.load(folder.root.resolve("identity.p12"))).also {
+        return Web(config, engine, rclone, Identity.load(folder.root.resolve("identity.p12")), Updates("0.0.1", null)).also {
             closing.add(0, it)
             it.start()
         }
@@ -207,6 +209,84 @@ class ServerTest {
         assertEquals(setOf(ObjectGroup.PEOPLE), used.detectGroups)
         assertEquals(0.6f, used.detectThreshold)
         engine.changeDetection(DetectionSettings())
+    }
+
+    private fun entered(port: Int, password: String = "secret", more: JSONObject.() -> Unit = {}) =
+        JSONObject().put("host", "http://127.0.0.1/").put("port", port).put("username", "admin").put("password", password).apply(more).toString()
+
+    @Test
+    fun `the page adds and changes a camera`() {
+        start()
+        FakeCamera("secret").use { fake ->
+            assertEquals(400, page("POST", "/cameras", body = entered(fake.port, "wrong")).first)
+            // Cameras lock the account after a few of these.
+            assertEquals(1, fake.wrongLogins.get())
+            assertEquals(0, config.cameras.size)
+
+            assertEquals(200, page("POST", "/cameras", body = entered(fake.port)).first)
+            val added = config.cameras.single()
+            assertEquals("127.0.0.1", added.host)
+            assertEquals("Reolink 127.0.0.1", added.name)
+            assertEquals(CameraBrand.REOLINK, added.brand)
+            assertTrue(added.detect && added.alerts.on)
+            assertFalse("secret" in page("GET", "/setup").second)
+            assertEquals(409, page("POST", "/cameras", body = entered(fake.port)).first)
+
+            // Without a password, the saved one stays, and the camera is left alone if only the rest changes.
+            val change = entered(fake.port, "") { put("name", "Drive").put("detect", false).put("motion", true).put("listen", true).put("sounds", listOf("DOGS")) }
+            assertEquals(200, page("PUT", "/cameras/${added.id}/settings", body = change).first)
+            val changed = config.cameras.single()
+            assertEquals("Drive", changed.name)
+            assertEquals("secret", changed.password)
+            assertEquals(CameraBrand.REOLINK, changed.brand)
+            assertTrue(!changed.detect && changed.motion.on && changed.sounds.on)
+            assertEquals(setOf(SoundGroup.DOGS), changed.sounds.wanted.keys)
+
+            // The saved password goes nowhere else.
+            FakeCamera("secret").use { other ->
+                assertEquals(400, page("PUT", "/cameras/${added.id}/settings", body = entered(other.port, "")).first)
+                assertEquals(fake.port, config.cameras.single().port)
+            }
+            assertEquals(404, page("GET", "/cameras/${added.id}/picture").first)
+
+            // A phone must not make the PC record it twice.
+            val client = ServerClient(ServerClient.pair("127.0.0.1", code(), "Galaxy"))
+            assertThrows(IOException::class.java) { client.put(camera.copy(port = fake.port)) }
+            client.put(camera)
+            assertEquals(2, config.cameras.size)
+            assertEquals(200, page("DELETE", "/cameras/${added.id}").first)
+        }
+    }
+
+    @Test
+    fun `finds cameras without logging in`() {
+        start()
+        FakeCamera("secret").use { fake ->
+            val found = CameraDesk(config, engine).find(listOf("127.0.0.1", "127.0.0.2"), fake.port)
+            assertEquals("""{"known":false,"host":"127.0.0.1","make":"Reolink"}""", JSONObject(found.single().toString()).toString())
+            assertEquals(0, fake.wrongLogins.get())
+        }
+    }
+
+    @Test
+    fun `cameras are not added from nonsense`() {
+        start()
+        for (host in listOf("", "a b", "x/y", "a@b", "-\n")) {
+            val body = JSONObject().put("host", host).put("password", "x").toString()
+            assertEquals(host, 400, page("POST", "/cameras", body = body).first)
+        }
+        assertEquals(400, page("POST", "/cameras", body = entered(554) { put("customPath", "live\r\nX: y") }).first)
+        assertEquals(400, page("POST", "/cameras", body = entered(0)).first)
+        assertEquals(403, page("POST", "/cameras", header = false, body = entered(554)).first)
+        assertEquals(403, page("POST", "/updates/install", header = false).first)
+        assertEquals(400, page("POST", "/updates/install").first)
+    }
+
+    @Test
+    fun `phones cannot start updates or search for cameras`() {
+        start()
+        val client = ServerClient(ServerClient.pair("127.0.0.1", code(), "Galaxy"))
+        for (path in listOf("/updates/install", "/cameras/find", "/cameras")) assertThrows(IOException::class.java) { client.open("POST", path) }
     }
 
     @Test

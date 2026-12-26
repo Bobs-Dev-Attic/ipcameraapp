@@ -31,7 +31,7 @@ interface CameraNews {
 
 /** Records one camera, looks at its pictures and listens to its sound, until [close]. It reconnects after failures. */
 class CameraWorker(
-    /** The settings from the app. */
+    /** The settings from the app or the page. */
     val source: Camera,
     val look: CameraLook,
     private val ffmpeg: Ffmpeg,
@@ -77,7 +77,7 @@ class CameraWorker(
             camera.id,
             camera.name,
             when {
-                rejected -> "login rejected, edit the camera in the app"
+                rejected -> "login rejected, correct the user name or password"
                 recordState != WORKING -> recordState
                 else -> {
                     val detects = watches && watchState == WORKING || listens && listenState == WORKING
@@ -331,6 +331,10 @@ class CameraWorker(
     }
 
     /** What the camera shows now, or black if no video arrives. */
+    /** What the camera shows now, or null if nothing is looking at its video. */
+    fun preview(): ByteArray? =
+        seen?.takeIf { System.nanoTime() - it.second < PREVIEW_NS }?.first?.jpeg(Area.ALL, camera, PREVIEW_SIZE)
+
     private fun photo(): Picture = seen?.takeIf { System.nanoTime() - it.second < FRESH_NS }?.first
         ?: Picture(BufferedImage(640, 360, BufferedImage.TYPE_3BYTE_BGR))
 
@@ -373,5 +377,7 @@ class CameraWorker(
         private const val CLOSE_UP_WIDTH = 2560
         private const val SILENCE_NS = 40_000_000_000L
         private const val FRESH_NS = 10_000_000_000L
+        private const val PREVIEW_NS = 30_000_000_000L
+        private const val PREVIEW_SIZE = 480
     }
 }

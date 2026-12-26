@@ -44,17 +44,6 @@ fun localNetwork(): LocalNetwork? {
     return null
 }
 
-/** The other addresses on the subnet. Larger networks are cut down to the 1022 nearest. */
-fun subnetHosts(address: String, prefix: Int): List<String> {
-    val own = address.split('.').fold(0L) { total, part -> total * 256 + part.toInt() }
-    val bits = 32 - prefix.coerceIn(22, 30)
-    val base = own shr bits shl bits
-    return (1L until (1L shl bits) - 1)
-        .map { base + it }
-        .filter { it != own }
-        .map(::formatAddress)
-}
-
 /** Reads the camera's own name from an ONVIF discovery reply. */
 fun onvifName(reply: String): String? {
     fun scope(kind: String) = Regex("""onvif://www\.onvif\.org/$kind/([^\s<]+)""")

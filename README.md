@@ -46,9 +46,10 @@ A Windows 11 PC that is always on can record the cameras and detect objects, mot
 1. On the PC, download `IPCameraServer-Setup.exe` from the
    [latest release](https://github.com/Bobs-Dev-Attic/ipcameraapp/releases/latest) and run it. It is not signed, so
    Windows says "Windows protected your PC": choose **More info**, then **Run anyway**.
-2. On the page that opens (`http://localhost:8780`), choose **Connect a phone**.
-3. In the app, open the menu, choose **Windows server** and enter the address and code from the page.
-4. Turn on the cameras that the PC should record.
+2. On the page that opens (`http://localhost:8780`), choose **Add a camera**. It can find the cameras at home and tries
+   out the login.
+3. To see everything on your phone and get its alerts, choose **Connect a phone**. In the app, open the menu, choose
+   **Windows server** and enter the address and code. The app can also hand over its cameras there.
 
 Good to know:
 
@@ -63,7 +64,10 @@ Good to know:
 - Emails go through your own mail provider. Gmail, Yahoo and iCloud need an app password.
 - A folder on the network cannot be the main or spare folder, because the service has no Windows login. Copies to a NAS
   can be made under *Copies in the cloud*.
-- To update it, run the newer installer.
+- It asks GitHub twice a day for a new version and offers it on the page. **Download and install** starts a Windows task
+  (`update.ps1`) that gets the newest release from this repository, checks its checksum and installs it. The service
+  itself cannot install anything, nor choose what is installed. You can also run the newer installer yourself.
+- Antivirus programs that block unknown programs, such as Avast in its Hardened Mode, can stop the installer.
 
 It consists of `server/` (the program), `shared/` (what it has in common with the app) and `server/windows/` (the
 installer, which GitHub Actions builds, installs and tests on Windows). To run it on any system:

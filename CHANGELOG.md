@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.34.0 - 2026-12-26
+
+- Windows server: add cameras on the PC's own page, without a phone. It can find them on your network, tries out the login and works out the type and streams
+- The page shows what each camera sees now, and plays its recordings by day and time
+- Choose on the page what each camera detects: objects, motion and kinds of sound
+- Looks for new versions, and downloads and installs them when you choose so on the page. This update still has to be installed by hand
+- Shows when a camera refused the login, and tries again after you correct it
+
 ## 0.33.0 - 2026-12-26
 
 - Windows server: a spare folder takes over when the first one is missing, broken or full, for example because a USB drive was unplugged. It changes back by itself, and recordings in either folder can be watched
