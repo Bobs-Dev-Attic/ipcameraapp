@@ -30,14 +30,6 @@ class SavedFilesTest {
     }
 
     @Test
-    fun stepsToTheNextFrame() {
-        val frames = listOf(0L, 33L, 66L)
-        assertEquals(33L, nextFrame(frames, 0))
-        assertEquals(66L, nextFrame(frames, 40))
-        assertEquals(null, nextFrame(frames, 66))
-    }
-
-    @Test
     fun namesTheGalleryCopySafely() {
         val files = SavedFiles(folder.root)
         files.save("a", 0, 1, "person+car")

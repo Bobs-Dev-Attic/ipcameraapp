@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.37.0 - 2026-12-26
+
+- The app plays recordings with the same controls as the PC's page: rewind, 10 seconds back and forward, picture by picture, speed from ¼ to 8 times, zoom, and save a photo. They work for recordings on the PC, on the camera's memory card and for clips on this phone
+- A timeline to drag, with the detections on it. Two fingers show more or less of the day. Buttons jump to the detection before or after, or to the clip before or after
+- Recordings on the PC play as one day without a break. A detection has a button to show it in the recording
+- Marks objects: as the PC noted them, or found by the phone itself in recordings on the memory card and clips
+- Save any part of a recording to the Gallery. The PC can convert it so that it plays everywhere. Not for the memory card of Lorex cameras, which only send their recordings as a stream; these cannot be rewound either
+
 ## 0.36.0 - 2026-12-26
 
 - Windows server: live view of each camera on its page. Zoom with the wheel, two fingers or a double click, up to 12 times. It fetches the sharp picture when you zoom in, and shows the objects it sees

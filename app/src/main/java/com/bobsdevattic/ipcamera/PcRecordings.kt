@@ -36,7 +36,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -60,10 +60,16 @@ private const val RELOAD_MS = 10_000L
 
 /** What the PC recorded of [camera] on one day: detections, or everything by the hour. */
 @Composable
-fun PcRecordings(camera: Camera, day: LocalDate, onOpen: (ServerEvent) -> Unit, onPlay: (List<ServerSegment>) -> Unit) {
+fun PcRecordings(
+    camera: Camera,
+    day: LocalDate,
+    everything: Boolean,
+    onEverything: (Boolean) -> Unit,
+    onOpen: (ServerEvent) -> Unit,
+    onPlay: (List<ServerSegment>) -> Unit,
+) {
     val client = Pc.client ?: return
     val scope = rememberCoroutineScope()
-    var everything by rememberSaveable { mutableStateOf(false) }
     var events by remember(day) { mutableStateOf<List<ServerEvent>?>(null) }
     var hours by remember(day) { mutableStateOf<List<List<ServerSegment>>?>(null) }
     var problem by remember(day) { mutableStateOf<String?>(null) }
@@ -113,8 +119,8 @@ fun PcRecordings(camera: Camera, day: LocalDate, onOpen: (ServerEvent) -> Unit, 
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !everything, onClick = { everything = false }, label = { Text("Detections") })
-        FilterChip(selected = everything, onClick = { everything = true }, label = { Text("Around the clock") })
+        FilterChip(selected = !everything, onClick = { onEverything(false) }, label = { Text("Detections") })
+        FilterChip(selected = everything, onClick = { onEverything(true) }, label = { Text("Around the clock") })
     }
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     val list: List<Any>? = if (everything) hours else events
@@ -165,11 +171,65 @@ private fun EventPhoto(client: ServerClient, event: ServerEvent, modifier: Modif
     }
 }
 
+/** Plays what the PC recorded around the clock on [day], beginning at [time]. */
+@Composable
+fun PcDayPlayer(camera: Camera, day: LocalDate, time: Long, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    var ready by remember(day, time) { mutableStateOf<Pair<Tape, List<Moment>>?>(null) }
+    var problem by remember(day, time) { mutableStateOf<String?>(null) }
+    LaunchedEffect(day, time) {
+        val client = Pc.client
+        val from = millis(day.atStartOfDay())
+        val to = millis(day.plusDays(1).atStartOfDay())
+        suspend fun load(client: ServerClient) = withContext(Dispatchers.IO) {
+            client.segments(camera.id, from, to).sortedBy { it.start } to
+                client.events(camera.id, from, to).map { Moment(it.time, it.label) }
+        }
+        try {
+            if (client == null) throw IOException("This phone is not connected to a PC.")
+            val (pieces, moments) = load(client)
+            if (pieces.none { it.end > time }) throw IOException("The PC has no recording around the clock of this time. A new part is ready every minute.")
+            ready = Tape(
+                Reel(pieces, endsExact = true),
+                source = { _, piece, _ -> pcSource(client, camera.id, piece) },
+                start = time,
+                clock = true,
+                marks = { start, end -> withContext(Dispatchers.IO) { RecordedMarks(client.marks(camera.id, start, end)) } },
+                news = if (day == LocalDate.now()) ({ load(client) }) else null,
+                cut = { context, start, end, everywhere, onProgress ->
+                    passingFile(context).also { Pc.export(camera.id, start, end, everywhere, it, onProgress) }
+                },
+                converts = true,
+                missing = "The PC may be off, or it was deleted.",
+            ) to moments
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = if (Pc.client == null || e is NotPaired || e is WrongServer || e.message?.startsWith("The PC") == true) e.message
+            else "The PC does not answer. Is it on, and is this phone at home?"
+        }
+    }
+    val (tape, moments) = ready ?: run {
+        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(8.dp)) {
+            IconAction(R.drawable.ic_arrow_back, "Back", tint = Color.White, onClick = onClose)
+            val said = problem
+            if (said != null) Text(said, Modifier.padding(16.dp), color = Color.White) else LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        return
+    }
+    RecordingPlayer(camera, tape, camera.name, moments, onClose)
+}
+
 /** Fetches the clip of [event] from the PC and plays it like one that this phone saved. Without a clip, it shows the photo. */
 @Composable
 fun PcClipViewer(event: ServerEvent, camera: Camera?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val client = Pc.client
+    var inRecording by remember(event.id) { mutableStateOf(false) }
+    if (inRecording && camera != null) {
+        PcDayPlayer(camera, event.localTime.toLocalDate(), event.time - LEAD_MS) { inRecording = false }
+        return
+    }
     var file by remember(event.id) { mutableStateOf<SavedFile?>(null) }
     var progress by remember(event.id) { mutableFloatStateOf(0f) }
     var problem by remember(event.id) { mutableStateOf<String?>(null) }
@@ -184,7 +244,9 @@ fun PcClipViewer(event: ServerEvent, camera: Camera?, onClose: () -> Unit) {
         }
     }
     file?.let {
-        SavedViewer(it, camera, onClose)
+        SavedViewer(it, camera, actions = {
+            if (camera != null) IconAction(R.drawable.ic_schedule, "Show in the recording", tint = Color.White) { inRecording = true }
+        }, onClose = onClose)
         return
     }
     Column(

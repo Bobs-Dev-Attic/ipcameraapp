@@ -112,6 +112,12 @@ class ServerTest {
         assertEquals(emptyList<ServerEvent>(), client.events("other", 0, 2_000))
         client.deleteEvent(next)
         assertThrows(IOException::class.java) { client.event(next) }
+        assertEquals("", client.marks(camera.id, 0, 2_000))
+        // Phones may have clips made as well.
+        assertEquals(
+            "Nothing was recorded then, or it was deleted.",
+            assertThrows(IOException::class.java) { client.export(camera.id, 0, 2_000, false) }.message,
+        )
 
         client.removeCamera(camera.id)
         assertEquals(0, client.state().cameras.size)

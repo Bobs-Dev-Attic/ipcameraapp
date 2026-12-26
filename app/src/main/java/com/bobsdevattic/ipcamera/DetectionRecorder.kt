@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.time.LocalDateTime
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
@@ -311,9 +312,14 @@ private fun SavedFiles.checkSpace() {
 }
 
 /** Saves [picture] and returns the file. */
-fun SavedFiles.savePhoto(picture: Bitmap, camera: Camera, label: String): SavedFile? {
+fun SavedFiles.savePhoto(
+    picture: Bitmap,
+    camera: Camera,
+    label: String,
+    time: LocalDateTime = LocalDateTime.now(),
+): SavedFile? {
     checkSpace()
-    val pending = start(camera.id, label, "jpg")
+    val pending = start(camera.id, label, "jpg", time)
     try {
         pending.part.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         return pending.keep(camera.record.limitMb)

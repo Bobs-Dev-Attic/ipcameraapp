@@ -12,7 +12,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.exoplayer.source.ConcatenatingMediaSource2
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.async
@@ -167,6 +166,13 @@ object Pc {
     }
 
     private const val KEPT = 5
+
+    /** Has the PC make a clip of the recording around the clock, and loads it into [target]. */
+    fun export(cameraId: String, from: Long, to: Long, convert: Boolean, target: File, onProgress: (Float) -> Unit) {
+        val active = client ?: throw IOException("Not connected to a PC.")
+        val connection = active.open("GET", ServerClient.exportPath(active.export(cameraId, from, to, convert)))
+        connection.inputStream.use { it.saveTo(target, connection.contentLengthLong, onProgress) }
+    }
 }
 
 /** Finds PCs on this Wi-Fi that run the server. */
@@ -180,17 +186,11 @@ suspend fun findServers(): List<String> = coroutineScope {
         .mapNotNull { it.await() }
 }
 
-/** Plays [segments] of the PC's recording as one video. */
+/** Reads one file of the PC's recording around the clock. */
 @OptIn(UnstableApi::class)
-fun pcRecording(client: ServerClient, cameraId: String, segments: List<ServerSegment>): MediaSource {
-    val factory = ProgressiveMediaSource.Factory(PcSource.Factory(client))
-    val builder = ConcatenatingMediaSource2.Builder()
-    for (segment in segments) {
-        val item = MediaItem.fromUri(Uri.parse("pc:${ServerClient.segmentPath(cameraId, segment)}"))
-        builder.add(factory.createMediaSource(item), segment.end - segment.start)
-    }
-    return builder.build()
-}
+fun pcSource(client: ServerClient, cameraId: String, segment: ServerSegment): MediaSource =
+    ProgressiveMediaSource.Factory(PcSource.Factory(client))
+        .createMediaSource(MediaItem.fromUri(Uri.parse("pc:${ServerClient.segmentPath(cameraId, segment)}")))
 
 /** Reads a file from the server, with its certificate and token. */
 @OptIn(UnstableApi::class)
