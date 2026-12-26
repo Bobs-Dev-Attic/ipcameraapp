@@ -22,7 +22,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - Auto-detection of a camera's port, type and streams
 - Lorex, Dahua and Reolink cameras without choosing a type, and a custom RTSP path for other brands
 - A server for Windows 11 that records around the clock and detects in the phone's place, with stronger models, object
-  tracking, saved faces and license plate reading
+  tracking, saved faces, license plate reading, a spare folder, copies in the cloud and emails
 - Updates itself from this repository's GitHub releases
 
 ## Camera setup
@@ -58,6 +58,11 @@ Good to know:
   forward this port in your router.
 - Settings, with the camera passwords, are in `C:\ProgramData\IPCameraServer`, readable by administrators only. By
   default the recordings are there too. Uninstalling keeps them.
+- Copies in the cloud are made with [rclone](https://rclone.org). The server only keeps the login for it, in the same
+  protected folder. Google Drive needs [your own client ID](https://rclone.org/drive/#making-your-own-client-id).
+- Emails go through your own mail provider. Gmail, Yahoo and iCloud need an app password.
+- A folder on the network cannot be the main or spare folder, because the service has no Windows login. Copies to a NAS
+  can be made under *Copies in the cloud*.
 - To update it, run the newer installer.
 
 It consists of `server/` (the program), `shared/` (what it has in common with the app) and `server/windows/` (the
@@ -67,7 +72,7 @@ installer, which GitHub Actions builds, installs and tests on Windows). To run i
 
 ## Build
 
-Needs JDK 17 or newer and the Android SDK (platform 36).
+Needs JDK 17 or newer and the Android SDK (platform 36), and [Go](https://go.dev) for the Windows server.
 
     ./gradlew testDebugUnitTest assembleDebug :server:test
 

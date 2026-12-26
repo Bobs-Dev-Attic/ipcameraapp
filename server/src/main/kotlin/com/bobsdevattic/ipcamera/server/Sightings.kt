@@ -29,12 +29,13 @@ class Sightings(private val folder: File) {
     fun photo(id: Long) = File(folder, "$id.jpg")
 
     @Synchronized
-    fun add(photo: ByteArray, make: (id: Long) -> ServerSighting) {
+    fun add(photo: ByteArray, make: (id: Long) -> ServerSighting): ServerSighting {
         val sighting = make(maxOf((sightings.lastEntry()?.key ?: 0) + 1, System.currentTimeMillis()))
         photo(sighting.id).writeBytes(photo)
         list.appendText("${sighting.toJson()}\n")
         sightings[sighting.id] = sighting
         sizes[sighting.id] = photo.size.toLong()
+        return sighting
     }
 
     /** Newest first. [text] is part of a plate, however it is written. */

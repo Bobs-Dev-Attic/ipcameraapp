@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.33.0 - 2026-12-26
+
+- Windows server: a spare folder takes over when the first one is missing, broken or full, for example because a USB drive was unplugged. It changes back by itself, and recordings in either folder can be watched
+- Recordings and detections can be deleted after a number of days
+- Copies in the cloud: photos and clips, and if you like faces, plates and all recordings, go to OneDrive, Dropbox, Google Drive, S3 storage, WebDAV such as Nextcloud, or a shared folder of a NAS. What could not be copied is copied later
+- Email when something is detected, with photos, and when a camera, the storage or the copies fail. You choose the cameras, the time between two emails and hours without any
+- App: also shows when copies or emails fail
+
 ## 0.32.0 - 2026-12-26
 
 - Windows server: a choice of stronger models on its page, under Detection. Strong and Strongest find smaller and partly hidden objects, and the page shows how fast they are on your PC. The strong sound model recognises more

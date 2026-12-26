@@ -16,6 +16,7 @@ import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
+import java.nio.file.Files
 import javax.imageio.ImageIO
 
 /**
@@ -95,6 +96,17 @@ class LiveCheck {
         assumeTrue(stream != null)
         val camera = camera("live-check").copy(detect = true, motion = MotionSettings(on = true))
         val client = pair()
+        val work = Files.createTempDirectory("live").toFile()
+        val shared = File(work, "shared").apply { mkdirs() }
+        val cloud = FakeCloud(shared, work)
+        val post = FakeMailServer()
+        val copies = CloudSettings(on = true, kind = CloudKind.WEBDAV, values = mapOf("url" to cloud.address, "user" to FakeCloud.USER))
+        page("PUT", "/cloud", copies.toJson().put("secrets", JSONObject().put("pass", FakeCloud.PASSWORD)).toString())
+        val mail = MailSettings(
+            on = true, host = "127.0.0.1", port = post.port, security = MailSecurity.NONE, from = "pc@example.com", to = "me@example.com",
+            motion = true,
+        )
+        page("PUT", "/mail", mail.toJson(withPassword = true).toString())
         val start = System.currentTimeMillis()
         client.put(camera)
         waitFor("recording", 40) { client.state().cameras.find { it.id == camera.id && it.recording && it.detecting } }
@@ -115,6 +127,16 @@ class LiveCheck {
         // The time in the file's name must be the real one, whatever the PC's time zone.
         assertTrue("${segment.start} is not near $start", segment.start in start - 5_000..start + 120_000)
         assertTrue(segment.end - segment.start in 1_000..90_000)
+        waitFor("copies in the cloud", 60) {
+            val names = shared.walk().filter { it.isFile }.map { it.extension }.toSet()
+            true.takeIf { names == setOf("jpg", "mp4") }
+        }
+        val letter = waitFor("email", 60) { post.received.firstOrNull() }
+        assertTrue("Live check" in letter && "image/jpeg" in letter)
+        page("DELETE", "/cloud")
+        page("PUT", "/mail", MailSettings().toJson(withPassword = true).toString())
+        post.close()
+        cloud.close()
         println("Clip of ${clip.size / 1024} KB, first recording ${(segment.end - segment.start) / 1000} s")
         client.removeCamera(camera.id)
         client.unpair()

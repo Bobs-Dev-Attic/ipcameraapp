@@ -36,7 +36,7 @@ class CameraWorker(
     val look: CameraLook,
     private val ffmpeg: Ffmpeg,
     private val senses: Senses,
-    private val library: Library,
+    val library: Library,
     private val news: CameraNews,
 ) : AutoCloseable {
     private val camera = look.applyTo(source)

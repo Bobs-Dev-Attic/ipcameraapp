@@ -30,6 +30,13 @@ https://github.com/opencv/opencv_zoo, MIT License
 License plate models by ankandrew, copyright (c) 2024 ankandrew
 https://github.com/ankandrew/open-image-models and https://github.com/ankandrew/fast-plate-ocr, MIT License
 
+rclone, copyright (c) 2012 Nick Craig-Wood, as a separate program in the rclone folder
+https://github.com/rclone/rclone, MIT License
+
+Angus Mail and Angus Activation, by the Eclipse Foundation, unchanged
+Source code: https://github.com/eclipse-ee4j/angus-mail and https://github.com/eclipse-ee4j/angus-activation
+Eclipse Distribution License 1.0 (BSD): https://www.eclipse.org/org/documents/edl-v10.php
+
 The text of the MIT License: https://opensource.org/license/mit
 
 Java runtime, by Eclipse Temurin

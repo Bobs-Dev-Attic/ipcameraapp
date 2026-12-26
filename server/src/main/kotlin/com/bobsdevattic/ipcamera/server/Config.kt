@@ -20,10 +20,32 @@ data class StorageSettings(
     val limitGb: Int = 100,
     /** Record all the time, not just when something is detected. */
     val always: Boolean = true,
-)
+    /** Used while [folder] is gone or full, if it is not empty. */
+    val spare: String = "",
+    val spareLimitGb: Int = 50,
+    /** Recordings and detections older than this many days are deleted, even if there is room. 0 means never. */
+    val recordingDays: Int = 0,
+    val eventDays: Int = 0,
+) {
+    fun toJson(): JSONObject = JSONObject().put("folder", folder).put("limitGb", limitGb).put("always", always)
+        .put("spare", spare).put("spareLimitGb", spareLimitGb).put("recordingDays", recordingDays).put("eventDays", eventDays)
+
+    companion object {
+        /** What is missing in [json] is as in [usual]. */
+        fun from(json: JSONObject, usual: StorageSettings) = StorageSettings(
+            json.optString("folder").trim().ifEmpty { usual.folder },
+            json.optInt("limitGb", usual.limitGb),
+            json.optBoolean("always", usual.always),
+            json.optString("spare").trim(),
+            json.optInt("spareLimitGb", usual.spareLimitGb),
+            json.optInt("recordingDays").coerceIn(0, 3650),
+            json.optInt("eventDays").coerceIn(0, 3650),
+        )
+    }
+}
 
 /**
- * What the server has to remember. The file holds the cameras' passwords, so the installer lets only the service and
+ * What the server has to remember. The file holds the passwords of cameras and email, so the installer lets only the service and
  * administrators read the folder.
  */
 class Config(private val file: File, private val defaultFolder: File) {
@@ -34,6 +56,11 @@ class Config(private val file: File, private val defaultFolder: File) {
     var storage = StorageSettings(defaultFolder.path, sensibleLimit(defaultFolder))
         private set
     var detection = DetectionSettings()
+        private set
+
+    var cloud = CloudSettings()
+        private set
+    var mail = MailSettings()
         private set
 
     init {
@@ -77,6 +104,18 @@ class Config(private val file: File, private val defaultFolder: File) {
         save()
     }
 
+    @Synchronized
+    fun changeCloud(new: CloudSettings) {
+        cloud = new
+        save()
+    }
+
+    @Synchronized
+    fun changeMail(new: MailSettings) {
+        mail = new
+        save()
+    }
+
     /** Half of what is free, but not without end. */
     private fun sensibleLimit(folder: File): Int {
         val free = generateSequence(folder.absoluteFile) { it.parentFile }.first { it.exists() }.usableSpace
@@ -94,12 +133,9 @@ class Config(private val file: File, private val defaultFolder: File) {
             Phone(it.getString("id"), it.getString("name"), it.getString("tokenHash"), it.getLong("added"))
         }
         json.optJSONObject("detection")?.let { detection = DetectionSettings.from(it) }
-        val saved = json.optJSONObject("storage") ?: return
-        storage = StorageSettings(
-            saved.optString("folder").ifBlank { defaultFolder.path },
-            saved.optInt("limitGb", storage.limitGb),
-            saved.optBoolean("always", storage.always),
-        )
+        json.optJSONObject("storage")?.let { storage = StorageSettings.from(it, storage) }
+        json.optJSONObject("cloud")?.let { cloud = CloudSettings.from(it) }
+        json.optJSONObject("mail")?.let { mail = MailSettings.from(it) }
     }
 
     private fun save() {
@@ -113,11 +149,10 @@ class Config(private val file: File, private val defaultFolder: File) {
                     },
                 ),
             )
-            .put(
-                "storage",
-                JSONObject().put("folder", storage.folder).put("limitGb", storage.limitGb).put("always", storage.always),
-            )
+            .put("storage", storage.toJson())
             .put("detection", detection.toJson())
+            .put("cloud", cloud.toJson())
+            .put("mail", mail.toJson(withPassword = true))
         file.replaceWith(json.toString(2))
     }
 }
