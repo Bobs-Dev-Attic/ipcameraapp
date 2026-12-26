@@ -4,7 +4,7 @@
   <name>IP Camera Server</name>
   <description>Records IP cameras and detects objects in their pictures. Its page is http://localhost:8780.</description>
   <executable>%BASE%\runtime\bin\java.exe</executable>
-  <arguments>-Xmx1g -Dfile.encoding=UTF-8 -Dipcamera.ffmpeg="%BASE%\ffmpeg" -Donnxruntime.native.path="%BASE%\native" -cp "%BASE%\program\*" com.bobsdevattic.ipcamera.server.MainKt "%ProgramData%\IPCameraServer"</arguments>
+  <arguments>-Xmx1g -Dfile.encoding=UTF-8 -Dipcamera.ffmpeg="%BASE%\ffmpeg" -Dipcamera.models="%BASE%\models" -Donnxruntime.native.path="%BASE%\native" -cp "%BASE%\program\*" com.bobsdevattic.ipcamera.server.MainKt "%ProgramData%\IPCameraServer"</arguments>
   <logpath>%ProgramData%\IPCameraServer\logs</logpath>
   <log mode="roll-by-size">
     <sizeThreshold>5000</sizeThreshold>

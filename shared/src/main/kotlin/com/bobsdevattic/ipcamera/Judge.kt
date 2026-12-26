@@ -7,7 +7,10 @@ class Judge(private val camera: Camera) {
     private val lineWatch = if (camera.wires.isEmpty()) null else LineWatch(camera)
 
     /** Names what counts in this frame. [now] is in milliseconds. */
-    fun counting(found: Found, now: Long): List<String> {
+    fun counting(found: Found, now: Long): List<String> = objects(found, now).map { it.name }.distinct()
+
+    /** What counts in this frame. Use either this or [counting]. */
+    fun objects(found: Found, now: Long): List<Detected> {
         // Also follows what is outside the zone, to know what moves when it comes in.
         val objects = found.counting + found.outside
         val counting = when {
@@ -16,7 +19,7 @@ class Judge(private val camera: Camera) {
             camera.record.ignoreStill -> stillObjects.active(objects, now).filter(camera::watches)
             else -> found.counting
         }
-        return counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
+        return counting.filter { wanted.isEmpty() || it.name in wanted }
     }
 
     /** What an alert says about [names]. */

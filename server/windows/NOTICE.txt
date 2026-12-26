@@ -16,6 +16,22 @@ YAMNet sound classification model trained on AudioSet, by Google (MediaPipe), co
 https://ai.google.dev/edge/mediapipe/solutions/audio/audio_classifier
 Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
 
+YOLOX-S and YOLOX-M object detection models trained on COCO, by Megvii
+https://github.com/Megvii-BaseDetection/YOLOX
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+Zipformer sound classification model trained on AudioSet, by the k2-fsa project (icefall, sherpa-onnx)
+https://github.com/k2-fsa/sherpa-onnx
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+YuNet face detection model, copyright (c) 2020 Shiqi Yu
+https://github.com/opencv/opencv_zoo, MIT License
+
+License plate models by ankandrew, copyright (c) 2024 ankandrew
+https://github.com/ankandrew/open-image-models and https://github.com/ankandrew/fast-plate-ocr, MIT License
+
+The text of the MIT License: https://opensource.org/license/mit
+
 Java runtime, by Eclipse Temurin
 https://adoptium.net, GNU General Public License, version 2, with the Classpath Exception. See runtime\legal.
 

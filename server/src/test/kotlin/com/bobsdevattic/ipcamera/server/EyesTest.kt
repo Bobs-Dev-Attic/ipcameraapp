@@ -42,7 +42,14 @@ class EyesTest {
     }
 
     @Test
-    fun `finds an object where it is`() = Eyes(2).use { eyes ->
+    fun `finds an object where it is`() = Eyes(ServerTest.models, 2).use { eyes ->
+        for (model in ObjectModel.entries) {
+            eyes.use(model)
+            check(eyes)
+        }
+    }
+
+    private fun check(eyes: Eyes) {
         val seen = eyes.look(Picture(sign()), camera).counting.first()
         assertEquals("stop sign", seen.name)
         assertEquals(440 / 640f, (seen.left + seen.right) / 2, 0.05f)

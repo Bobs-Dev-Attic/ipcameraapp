@@ -21,7 +21,8 @@ Android app for watching IP cameras over the local network. The first supported 
 - Pan, tilt, zoom and saved positions for cameras with motors, by ONVIF or the Reolink and Dahua interfaces
 - Auto-detection of a camera's port, type and streams
 - Lorex, Dahua and Reolink cameras without choosing a type, and a custom RTSP path for other brands
-- A server for Windows 11 that records around the clock and detects in the phone's place
+- A server for Windows 11 that records around the clock and detects in the phone's place, with stronger models, object
+  tracking, saved faces and license plate reading
 - Updates itself from this repository's GitHub releases
 
 ## Camera setup
