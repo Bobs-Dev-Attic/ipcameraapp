@@ -42,6 +42,7 @@ class CameraStore(context: Context) {
                 detectGroups = groups(json.optString("detectGroups")),
                 zone = Zone.parse(json.optString("zone")),
                 sounds = sounds(json.optJSONObject("sounds") ?: JSONObject()),
+                motion = motion(json.optJSONObject("motion") ?: JSONObject()),
                 record = record(json.optJSONObject("record") ?: JSONObject()),
                 alerts = alerts(json.optJSONObject("alerts") ?: JSONObject()),
             )
@@ -86,6 +87,14 @@ class CameraStore(context: Context) {
                             .put("wanted", JSONObject(it.sounds.wanted.entries.associate { (group, how) -> group.name to how.name }))
                             .put("ignore", it.sounds.ignore.name),
                     )
+                    .put(
+                        "motion",
+                        JSONObject()
+                            .put("on", it.motion.on)
+                            .put("size", it.motion.size.toDouble())
+                            .put("strength", it.motion.strength)
+                            .put("ignoreWhole", it.motion.ignoreWhole),
+                    )
                     .put("alerts", JSONObject().put("on", it.alerts.on).put("wait", it.alerts.wait))
                     .put(
                         "record",
@@ -129,6 +138,16 @@ private fun sounds(json: JSONObject): SoundSettings {
             }.toMap()
         },
         ignore = Quiet.entries.find { it.name == json.optString("ignore") } ?: default.ignore,
+    )
+}
+
+private fun motion(json: JSONObject): MotionSettings {
+    val default = MotionSettings()
+    return MotionSettings(
+        on = json.optBoolean("on", default.on),
+        size = json.optDouble("size", default.size.toDouble()).toFloat(),
+        strength = json.optInt("strength", default.strength),
+        ignoreWhole = json.optBoolean("ignoreWhole", default.ignoreWhole),
     )
 }
 

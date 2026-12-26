@@ -356,7 +356,14 @@ class WatchService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_center_focus_strong)
-            .setContentTitle(if (paused == null) if (wanted.values.any { it.sounds.active }) "Watching and listening" else "Watching for objects" else "Detection is paused")
+            .setContentTitle(
+                when {
+                    paused != null -> "Detection is paused"
+                    wanted.values.any { it.sounds.active } -> "Watching and listening"
+                    wanted.values.none { it.detect } -> "Watching for motion"
+                    else -> "Watching for objects"
+                },
+            )
             .setContentText(lines.joinToString(" · "))
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
             .setContentIntent(open)

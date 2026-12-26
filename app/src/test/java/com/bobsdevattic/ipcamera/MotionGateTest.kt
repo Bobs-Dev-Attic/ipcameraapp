@@ -46,7 +46,7 @@ class MotionGateTest {
     @Test
     fun motionOutsideTheZoneIsIgnored() {
         // The right half is watched.
-        val gate = MotionGate(Zone((0 until Zone.CELLS).filter { it % Zone.COLUMNS < Zone.COLUMNS / 2 }.toSet()))
+        val gate = MotionGate { it % Zone.COLUMNS >= Zone.COLUMNS / 2 }
         repeat(20) { gate.moved(picture()) }
         assertFalse(gate.moved(picture(boxX = 40)))
         assertTrue(gate.moved(picture(boxX = 100)))

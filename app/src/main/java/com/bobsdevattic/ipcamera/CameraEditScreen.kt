@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class EditTab(val title: String) { CONNECTION("Connection"), SETTINGS("Settings"), DETECT("Detect"), STATS("Stats") }
@@ -332,6 +333,7 @@ private fun DetectTab(draft: Camera, onZone: (() -> Unit)?, onDraft: (Camera) ->
         style = MaterialTheme.typography.bodySmall,
     )
     ZoneFields(draft.zone, onZone)
+    MotionFields(draft.motion) { onDraft(draft.copy(motion = it)) }
     SoundFields(draft.sounds) { onDraft(draft.copy(sounds = it)) }
     RecordSettingsFields(draft, onDraft)
 }
@@ -350,6 +352,37 @@ private fun ZoneFields(zone: Zone, onChoose: (() -> Unit)?) {
     Button(enabled = onChoose != null, modifier = Modifier.fillMaxWidth(), onClick = { onChoose?.invoke() }) {
         IconLabel(R.drawable.ic_edit, "Choose where objects count")
     }
+}
+
+/** Whether any change of the picture counts, and how large it must be. */
+@Composable
+private fun MotionFields(motion: MotionSettings, onChange: (MotionSettings) -> Unit) {
+    Text("Motion", style = MaterialTheme.typography.titleMedium)
+    Toggle("Detect any change of the picture", motion.on) { onChange(motion.copy(on = it)) }
+    if (!motion.on) return
+    val sizes = MotionSettings.SIZES
+    Text("Part of the picture that must change: ${"%.1f".format(motion.size * 100).removeSuffix(".0")}%")
+    Slider(
+        value = sizes.indices.minBy { abs(sizes[it] - motion.size) }.toFloat(),
+        onValueChange = { onChange(motion.copy(size = sizes[it.roundToInt()])) },
+        valueRange = 0f..sizes.lastIndex.toFloat(),
+        steps = sizes.size - 2,
+    )
+    Text("Difference in brightness needed: ${motion.strength}")
+    Slider(
+        value = motion.strength.toFloat(),
+        onValueChange = { onChange(motion.copy(strength = it.roundToInt())) },
+        valueRange = MotionSettings.STRENGTHS.first.toFloat()..MotionSettings.STRENGTHS.last.toFloat(),
+    )
+    Toggle("Ignore changes of the whole picture, like night vision", motion.ignoreWhole) {
+        onChange(motion.copy(ignoreWhole = it))
+    }
+    Text(
+        "Move the sliders left to notice more, and right to be left alone. Full screen shows how much of the picture " +
+            "changed, with a ✓ when it is enough. Whatever moves counts, such as branches, shadows and rain. " +
+            "Object detection need not be on; if it is, either one starts a recording.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 /** Which sounds to recognise, and how easily. */
@@ -390,11 +423,11 @@ private fun RecordSettingsFields(draft: Camera, onDraft: (Camera) -> Unit) {
     AlertFields(draft, onDraft)
     Choice("Save on this phone", RecordMode.entries.map { it.label to it }, record.mode) {
         // Nothing can be saved without detection.
-        val detect = draft.detect || (it != RecordMode.OFF && !draft.sounds.active)
+        val detect = draft.detect || (it != RecordMode.OFF && !draft.detects)
         onDraft(draft.copy(record = record.copy(mode = it), detect = detect))
     }
     if (record.mode == RecordMode.OFF && !draft.alerts.on) return
-    Text("Objects that count (all off means anything detected). Every sound chosen above counts")
+    Text("Objects that count (all off means anything detected). Motion and the sounds chosen above always count")
     ObjectGroup.entries.forEach { group ->
         Toggle(group.label, group in record.groups) { on ->
             change(record.copy(groups = if (on) record.groups + group else record.groups - group))

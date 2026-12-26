@@ -227,6 +227,9 @@ class DetectionRecorder(
         if (names.isNotEmpty()) react(names, picture, names.joinToString())
     }
 
+    /** Call when enough of the picture changed. */
+    fun onMotion(picture: () -> Bitmap?) = react(listOf(MotionSettings.LABEL), picture, MotionSettings.LABEL)
+
     /** Call with the sounds that were recognised. */
     fun onHeard(sounds: List<Heard>, picture: () -> Bitmap?) {
         val words = sounds.map { it.group.word }

@@ -47,6 +47,7 @@ data class Camera(
     val zone: Zone = Zone(),
     /** Sounds to recognise, apart from the objects in the picture. */
     val sounds: SoundSettings = SoundSettings(),
+    val motion: MotionSettings = MotionSettings(),
     val record: RecordSettings = RecordSettings(),
     val alerts: AlertSettings = AlertSettings(),
 ) {
@@ -66,11 +67,17 @@ data class Camera(
             bufferMs = bufferMs,
         )
 
+    /** Whether anything is detected without looking for objects. */
+    private val detectsOther: Boolean get() = sounds.active || motion.on
+
+    /** Whether anything is detected at all. */
+    val detects: Boolean get() = detect || detectsOther
+
     /** Whether detections save anything. */
-    val records: Boolean get() = (detect || sounds.active) && record.mode != RecordMode.OFF
+    val records: Boolean get() = detects && record.mode != RecordMode.OFF
 
     /** Whether detections do anything besides being shown. */
-    val reacts: Boolean get() = records || ((detect || sounds.active) && alerts.on)
+    val reacts: Boolean get() = records || (detects && alerts.on)
 
     /** Whether detections save clips with sound. */
     val savesSound: Boolean get() = records && record.mode == RecordMode.CLIP && record.sound
@@ -80,13 +87,13 @@ data class Camera(
 
     /** This camera with detection and saving on. Clips, unless photos were chosen before. */
     fun savingDetections(): Camera = copy(
-        detect = detect || !sounds.active,
+        detect = detect || !detectsOther,
         record = if (record.mode == RecordMode.OFF) record.copy(mode = RecordMode.CLIP) else record,
     )
 
     /** Turns alerts on or off. On also turns on detection. */
     fun withAlerts(on: Boolean): Camera =
-        copy(detect = detect || (on && !sounds.active), alerts = alerts.copy(on = on))
+        copy(detect = detect || (on && !detectsOther), alerts = alerts.copy(on = on))
 
     /** Turns detection with the app closed on or off. On also turns on detection, and saving if there are no alerts. */
     fun withBackground(on: Boolean): Camera = when {

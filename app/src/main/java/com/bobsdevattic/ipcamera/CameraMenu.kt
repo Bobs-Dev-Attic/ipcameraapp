@@ -32,6 +32,7 @@ fun rememberCameraActions(
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
     onListen: (Camera, Boolean) -> Unit,
+    onMotion: (Camera, Boolean) -> Unit,
     onAlert: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
 ): (camera: Camera, showsVideo: Boolean) -> List<MenuAction> {
@@ -71,6 +72,11 @@ fun rememberCameraActions(
                 if (camera.sounds.on) "Turn sound detection off" else "Turn sound detection on",
                 if (camera.sounds.on) DetectColor else null,
             ) { onListen(camera, !camera.sounds.on) }.takeIf { showsVideo },
+            MenuAction(
+                R.drawable.ic_directions_run,
+                if (camera.motion.on) "Turn motion detection off" else "Turn motion detection on",
+                if (camera.motion.on) DetectColor else null,
+            ) { onMotion(camera, !camera.motion.on) }.takeIf { showsVideo },
             MenuAction(
                 R.drawable.ic_notifications,
                 if (camera.alerts.on) "Turn alerts off" else "Turn alerts on",
