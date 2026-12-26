@@ -27,7 +27,11 @@ foreach ($file in $data, "$data\identity.p12") {
 $scheduler = New-Object -ComObject Schedule.Service
 $scheduler.Connect()
 $rights = $scheduler.GetFolder('\').GetTask('IP Camera Server update').GetSecurityDescriptor(7)
-Must "only administrators can change the update task ($rights)" ($rights -match 'D:P\S*' -and @([regex]::Matches($rights, '\(A;[^)]*;(\w+)\)') | Where-Object { $_.Groups[1].Value -notin 'SY', 'BA', 'LS' }).Count -eq 0)
+$given = [regex]::Matches($rights, '\(A;[^;]*;([^;]*);;;(\w+)\)')
+Must "the update task has rights for each ($rights)" ($given.Count -ge 3)
+# 0x1200a9 is to read and to start.
+$others = $given | Where-Object { $_.Groups[2].Value -notin 'SY', 'BA' -and "$($_.Groups[1].Value) $($_.Groups[2].Value)" -notin '0x1200a9 LS', 'FRFX LS' }
+Must 'only administrators can change the update task' (-not $others)
 $who = (Get-Acl "$app\update.ps1").Access | Where-Object { $_.FileSystemRights -match 'Write|Modify|FullControl' } | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
 Must "only administrators can change update.ps1 ($who)" (-not ($who | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' }))
 
