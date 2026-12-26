@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,7 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** What was found in the latest frame, and the size of the picture it was found in. */
-data class Detections(val objects: List<Detected>, val picture: IntSize, val milliseconds: Long)
+data class Detections(val found: Found, val picture: IntSize, val milliseconds: Long)
 
 /**
  * Looks at frames from [view] as often as the camera's settings ask, for as long as this is shown.
@@ -50,7 +51,9 @@ fun DetectionLoop(
     onFailure: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(camera, view, player) {
+    val zone by rememberUpdatedState(camera.zone)
+    // Painting a zone must not load the model again and again.
+    LaunchedEffect(camera.copy(zone = Zone()), view, player) {
         onResult(null)
         if (view == null || player == null) return@LaunchedEffect
         var detector: Detector? = null
@@ -58,7 +61,6 @@ fun DetectionLoop(
             withContext(Dispatchers.Default) { detector = Detector(context.applicationContext, camera.detectModel) }
             val active = detector ?: return@LaunchedEffect
             val size = active.model.inputSize
-            val wanted = camera.detectGroups.flatMap { it.names }.toSet()
             val interval = 1_000L / camera.detectRate
             while (true) {
                 val start = SystemClock.elapsedRealtime()
@@ -68,12 +70,12 @@ fun DetectionLoop(
                     onResult(null)
                 } else {
                     val picture = IntSize(surface.width, surface.height)
-                    val objects = withContext(Dispatchers.Default) {
+                    val found = withContext(Dispatchers.Default) {
                         // Detect on the picture as shown, so a flipped camera is seen the right way up.
                         val upright = flipped(frame, camera.flipHorizontal, camera.flipVertical)
-                        active.detect(upright, camera.detectThreshold, camera.detectMax, wanted)
+                        active.look(upright, camera.copy(zone = zone))
                     }
-                    onResult(Detections(objects, picture, SystemClock.elapsedRealtime() - start))
+                    onResult(Detections(found, picture, SystemClock.elapsedRealtime() - start))
                 }
                 delay((interval - (SystemClock.elapsedRealtime() - start)).coerceAtLeast(10))
             }
@@ -98,24 +100,27 @@ fun flipped(frame: Bitmap, horizontal: Boolean, vertical: Boolean): Bitmap {
 /** Marks detected objects, and the buttons that turn detection on. */
 val DetectColor = Color(0xFF6EE7A0)
 
+/** Marks objects outside the camera's zone. */
+private val OutsideColor = Color(0xFFB0B0B0)
+
 /** Draws boxes over a picture that is centered in this canvas. */
 @Composable
 fun DetectionBoxes(detections: Detections) {
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = Color.Black, fontSize = 12.sp, background = DetectColor)
+    val style = TextStyle(color = Color.Black, fontSize = 12.sp)
     Canvas(Modifier.fillMaxSize()) {
         val width = detections.picture.width.toFloat()
         val height = detections.picture.height.toFloat()
         val origin = Offset((size.width - width) / 2, (size.height - height) / 2)
-        detections.objects.forEach {
+        fun draw(it: Detected, color: Color) {
             val corner = origin + Offset(it.left * width, it.top * height)
             drawRect(
-                DetectColor,
+                color,
                 corner,
                 Size((it.right - it.left) * width, (it.bottom - it.top) * height),
                 style = Stroke(2.dp.toPx()),
             )
-            val text = measurer.measure(" ${it.name} ${(it.score * 100).toInt()}% ", style)
+            val text = measurer.measure(" ${it.name} ${(it.score * 100).toInt()}% ", style.copy(background = color))
             drawText(
                 text,
                 topLeft = Offset(
@@ -124,5 +129,7 @@ fun DetectionBoxes(detections: Detections) {
                 ),
             )
         }
+        detections.found.outside.forEach { draw(it, OutsideColor) }
+        detections.found.counting.forEach { draw(it, DetectColor) }
     }
 }

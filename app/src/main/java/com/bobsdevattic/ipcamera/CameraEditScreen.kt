@@ -84,6 +84,30 @@ fun CameraEditScreen(
     // A camera that is not saved yet has nothing to measure.
     val tabs = if (camera == null) EditTab.entries - EditTab.STATS else EditTab.entries
 
+    /** What was typed, as a camera. Only for when it is valid. */
+    fun complete() = draft.copy(
+        name = draft.name.trim().ifEmpty { fallbackName },
+        host = draft.host.trim(),
+        port = portNumber!!,
+        webPort = webPortNumber!!,
+        username = draft.username.trim(),
+        channel = channelNumber!!,
+        customPath = draft.customPath.trim(),
+    )
+
+    var choosingZone by remember { mutableStateOf(false) }
+    if (choosingZone && valid) {
+        ZoneScreen(
+            remember { complete() },
+            onDone = {
+                draft = draft.copy(zone = it)
+                choosingZone = false
+            },
+            onCancel = { choosingZone = false },
+        )
+        return
+    }
+
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) {
         AlertDialog(
@@ -143,7 +167,7 @@ fun CameraEditScreen(
                     },
                 )
                 EditTab.SETTINGS -> SettingsTab(draft) { draft = it }
-                EditTab.DETECT -> DetectTab(draft) { draft = it }
+                EditTab.DETECT -> DetectTab(draft, onZone = { choosingZone = true }.takeIf { valid }) { draft = it }
                 EditTab.STATS -> if (camera != null) StatsTab(camera)
             }
         }
@@ -161,19 +185,7 @@ fun CameraEditScreen(
             Button(
                 enabled = valid,
                 modifier = Modifier.weight(1f),
-                onClick = {
-                    onSave(
-                        draft.copy(
-                            name = draft.name.trim().ifEmpty { fallbackName },
-                            host = draft.host.trim(),
-                            port = portNumber!!,
-                            webPort = webPortNumber!!,
-                            username = draft.username.trim(),
-                            channel = channelNumber!!,
-                            customPath = draft.customPath.trim(),
-                        ),
-                    )
-                },
+                onClick = { onSave(complete()) },
             ) { IconLabel(R.drawable.ic_check, "Save") }
         }
     }
@@ -286,7 +298,7 @@ private fun SettingsTab(draft: Camera, onDraft: (Camera) -> Unit) {
 }
 
 @Composable
-private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
+private fun DetectTab(draft: Camera, onZone: (() -> Unit)?, onDraft: (Camera) -> Unit) {
     Toggle("Detect objects", draft.detect) { onDraft(draft.copy(detect = it)) }
     Choice("Model", DetectModel.entries.map { it.label to it }, draft.detectModel) {
         onDraft(draft.copy(detectModel = it))
@@ -319,8 +331,25 @@ private fun DetectTab(draft: Camera, onDraft: (Camera) -> Unit) {
         "Previews check at most 2 frames per second. Detection runs on this phone. It uses more battery, especially with the accurate model.",
         style = MaterialTheme.typography.bodySmall,
     )
+    ZoneFields(draft.zone, onZone)
     SoundFields(draft.sounds) { onDraft(draft.copy(sounds = it)) }
     RecordSettingsFields(draft, onDraft)
+}
+
+/** Where in the picture objects count. [onChoose] is null while there is no address to get a picture from. */
+@Composable
+private fun ZoneFields(zone: Zone, onChoose: (() -> Unit)?) {
+    Text("Detection zone", style = MaterialTheme.typography.titleMedium)
+    Text(
+        when {
+            zone.isEverything -> "Objects count in the whole picture. Leave out a street or sidewalk if it gives too many clips."
+            zone.isNothing -> "The whole picture is ignored, so no object counts."
+            else -> "${(zone.ignored.size * 100f / Zone.CELLS).roundToInt().coerceIn(1, 99)}% of the picture is ignored."
+        },
+    )
+    Button(enabled = onChoose != null, modifier = Modifier.fillMaxWidth(), onClick = { onChoose?.invoke() }) {
+        IconLabel(R.drawable.ic_edit, "Choose where objects count")
+    }
 }
 
 /** Which sounds to recognise, and how easily. */

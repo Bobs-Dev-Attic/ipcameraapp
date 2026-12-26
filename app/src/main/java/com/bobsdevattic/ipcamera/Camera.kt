@@ -43,6 +43,8 @@ data class Camera(
     /** Empty means everything the model knows. */
     val detectGroups: Set<ObjectGroup> = emptySet(),
     val detectCount: CountPosition = CountPosition.TOP_LEFT,
+    /** Where in the picture objects count. */
+    val zone: Zone = Zone(),
     /** Sounds to recognise, apart from the objects in the picture. */
     val sounds: SoundSettings = SoundSettings(),
     val record: RecordSettings = RecordSettings(),

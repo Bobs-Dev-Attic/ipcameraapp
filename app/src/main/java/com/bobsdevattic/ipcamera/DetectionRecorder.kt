@@ -218,10 +218,12 @@ class DetectionRecorder(
 
     override fun onFrame(frame: Frame) = work { clips.add(frame) }
 
-    /** Call with each frame's objects, also if there are none. [picture] is the full frame, the right way up. */
-    fun onDetected(objects: List<Detected>, picture: () -> Bitmap?) {
-        val counting = if (settings.ignoreStill) stillObjects.active(objects, SystemClock.elapsedRealtime()) else objects
-        val names = counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
+    /** Call with what was found in each frame, also if that is nothing. [picture] is the full frame, the right way up. */
+    fun onDetected(found: Found, picture: () -> Bitmap?) {
+        // Also follows what is outside the zone, to know what moves when it comes in.
+        val objects = found.counting + found.outside
+        val active = if (settings.ignoreStill) stillObjects.active(objects, SystemClock.elapsedRealtime()) else objects
+        val names = active.filter(camera::watches).map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
         if (names.isNotEmpty()) react(names, picture, names.joinToString())
     }
 

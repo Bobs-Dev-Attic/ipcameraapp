@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.27.0 - 2026-12-26
+
+- Detection zones: paint over the parts of a camera's picture to ignore, such as a street or sidewalk. Objects there save nothing and send no alerts
+- Objects outside the zone have gray boxes, and are not in the count
+- With motion-only detection, movement outside the zone no longer starts object detection, which saves battery
+
 ## 0.26.0 - 2026-12-25
 
 - Alerts: a notification with a photo when something is detected or heard, also with the app closed if closed-app detection is on. Turn them on in a camera's menu or detection settings

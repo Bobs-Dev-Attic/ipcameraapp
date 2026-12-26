@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -67,6 +68,8 @@ fun CameraVideo(
     capture: LiveCapture? = null,
     /** Called once a second with what the player reports, when wanted. */
     onStats: ((StreamStats) -> Unit)? = null,
+    /** Called with the width of the picture divided by its height, once that is known. */
+    onAspect: ((Float) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val connection = camera.connection
@@ -112,6 +115,11 @@ fun CameraVideo(
                         capture?.hasPlayed = true
                     }
                     if (playbackState == Player.STATE_ENDED) error = "The camera ended the stream."
+                }
+
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width == 0 || videoSize.height == 0) return
+                    onAspect?.invoke(videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height)
                 }
 
                 override fun onPlayerError(playbackError: PlaybackException) {
@@ -173,7 +181,7 @@ fun CameraVideo(
     val recording = (detect || camera.sounds.active) && (camera.record.mode != RecordMode.OFF || camera.alerts.on) && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
-    LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.flipHorizontal, camera.flipVertical) {
+    LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.zone, camera.flipHorizontal, camera.flipVertical) {
         val active = if (recording) DetectionRecorder(context, camera, tap) { recorderStatus = it } else null
         recorder = active
         onStopOrDispose {
@@ -242,7 +250,7 @@ fun CameraVideo(
             onResult = {
                 detections = it
                 if (it != null) {
-                    recorder?.onDetected(it.objects, ::picture)
+                    recorder?.onDetected(it.found, ::picture)
                 }
             },
             onFailure = { detectionProblem = it },
@@ -269,7 +277,7 @@ fun CameraVideo(
             // A problem is always shown, even with the count hidden.
             val count = detections
                 ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
-                ?.let { "${it.objects.size} found · ${it.milliseconds} ms" }
+                ?.let { "${it.found.counting.size} found · ${it.milliseconds} ms" }
             val summary = listOfNotNull(
                 "● REC".takeIf { saving.recording },
                 (detectionProblem ?: count).takeIf { detect },

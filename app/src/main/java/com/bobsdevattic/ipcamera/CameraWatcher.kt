@@ -55,7 +55,7 @@ class CameraWatcher(
     // Used only on the frames thread.
     private var detector: Detector? = null
     private var nextLook = 0L
-    private val motion = MotionGate()
+    private val motion = MotionGate(camera.zone)
     private var movedAt = 0L
 
     @Volatile
@@ -199,9 +199,7 @@ class CameraWatcher(
             if (onlyMotion && !moving(source, now)) return
             val active = detector ?: Detector(context, camera.detectModel).also { detector = it }
             val size = active.model.inputSize
-            val wanted = camera.detectGroups.flatMap { it.names }.toSet()
-            val objects = active.detect(bitmap(source, size, size), camera.detectThreshold, camera.detectMax, wanted)
-            recorder.onDetected(objects) { pictureSize.let { bitmap(source, it.width, it.height) } }
+            recorder.onDetected(active.look(bitmap(source, size, size), camera)) { pictureSize.let { bitmap(source, it.width, it.height) } }
         } catch (e: Exception) {
             fail(e)
         } catch (_: OutOfMemoryError) {

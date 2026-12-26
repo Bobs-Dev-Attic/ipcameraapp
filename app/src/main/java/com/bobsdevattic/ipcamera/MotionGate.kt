@@ -5,9 +5,12 @@ import kotlin.math.abs
 /**
  * Tells whether something moves in the picture, which takes far less work than finding objects.
  * It looks at the brightness of [CELLS_X] by [CELLS_Y] cells. Cells that hardly ever rest, such as
- * the clock many cameras draw over the picture, stop counting after a minute or so.
+ * the clock many cameras draw over the picture, stop counting after a minute or so. Motion far from the [zone]
+ * does not count either.
  */
-class MotionGate {
+class MotionGate(zone: Zone = Zone()) {
+    private val counts = BooleanArray(CELLS_X * CELLS_Y, zone::isNear)
+
     /** What each cell normally looks like. It slowly follows the picture. */
     private var usual: FloatArray? = null
 
@@ -24,7 +27,7 @@ class MotionGate {
         var moved = false
         for (i in cells.indices) {
             val changed = abs(cells[i] - before[i]) > MIN_CHANGE
-            if (changed && restless[i] < MAX_RESTLESS) moved = true
+            if (changed && counts[i] && restless[i] < MAX_RESTLESS) moved = true
             restless[i] += ((if (changed) 1f else 0f) - restless[i]) * LEARNING
             before[i] += (cells[i] - before[i]) * FOLLOWING
         }
@@ -43,8 +46,8 @@ class MotionGate {
 
     companion object {
         private const val CELL = 5
-        private const val CELLS_X = 32
-        private const val CELLS_Y = 18
+        private const val CELLS_X = Zone.COLUMNS
+        private const val CELLS_Y = Zone.ROWS
         const val WIDTH = CELLS_X * CELL
         const val HEIGHT = CELLS_Y * CELL
 
