@@ -8,18 +8,20 @@ import com.bobsdevattic.ipcamera.RtspClient
 import com.bobsdevattic.ipcamera.Sensitivity
 import com.bobsdevattic.ipcamera.SoundGroup
 import com.bobsdevattic.ipcamera.StreamType
+import com.bobsdevattic.ipcamera.TripWire
+import com.bobsdevattic.ipcamera.Zone
 import com.bobsdevattic.ipcamera.brandFromRealm
 import com.bobsdevattic.ipcamera.detectCamera
 import com.bobsdevattic.ipcamera.isOpen
 import com.bobsdevattic.ipcamera.subnetHosts
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Lets the page on this PC find, add and change cameras without a phone. */
 class CameraDesk(private val config: Config, private val engine: Engine) {
@@ -74,6 +76,20 @@ class CameraDesk(private val config: Config, private val engine: Engine) {
         config.putCamera(new)
         engine.sync()
         return ""
+    }
+
+    /** Changes where and what the camera detects, as set over its live picture. */
+    fun watch(id: String, entered: JSONObject) {
+        val old = config.cameras.find { it.id == id } ?: throw Refused(404, "No such camera.")
+        val zone = Zone.parse(entered.optString("zone"))
+        if (zone.isNothing) throw Refused(400, "The whole picture is ignored, so nothing would be detected. Mark where to trigger, or switch detection off.")
+        val lines = entered.optJSONArray("wires") ?: JSONArray()
+        val wires = (0 until lines.length()).mapNotNull { TripWire.parse(lines.optString(it)) }
+            .filter { it.length >= TripWire.SHORTEST && listOf(it.startX, it.startY, it.endX, it.endY).all { end -> end in 0f..1f } }
+            .take(TripWire.MOST)
+        val before = config.detection.of(id)
+        val look = CameraLook.from(entered).copy(follow = before.follow, sensitivity = before.sensitivity)
+        engine.changeCamera(old.copy(detect = entered.optBoolean("detect", old.detect), zone = zone, wires = wires), look)
     }
 
     private fun keep(draft: Camera): String {
@@ -140,12 +156,16 @@ class CameraDesk(private val config: Config, private val engine: Engine) {
                 .put("sounds", JSONArray(camera.sounds.wanted.keys.map { it.name })).put("motion", camera.motion.on)
                 .put("motionSize", "${camera.motion.size}".toDouble()).put("alerts", camera.alerts.on)
                 .put("fromPhone", !isOwn(camera.id))
+                .put("zone", camera.zone.text()).put("wires", JSONArray(camera.wires.map { it.text() }))
+                .put("flipHorizontal", camera.flipHorizontal).put("flipVertical", camera.flipVertical)
         },
     )
 
     /** What there is to choose from. */
     fun choices(): JSONObject = JSONObject()
         .put("sounds", JSONArray(SoundGroup.entries.map { JSONArray(listOf(it.name, it.label)) }))
+        .put("kinds", JSONArray(ObjectKinds.ALL.map { (group, names) -> JSONArray(listOf(group, JSONArray(names))) }))
+        .put("mostWires", TripWire.MOST)
         .put("motionSizes", JSONArray(MotionSettings.SIZES.map { "$it".toDouble() }))
 
     companion object {

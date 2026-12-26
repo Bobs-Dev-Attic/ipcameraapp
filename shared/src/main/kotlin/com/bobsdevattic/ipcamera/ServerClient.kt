@@ -87,11 +87,13 @@ data class ServerSighting(
     val text: String,
     /** The detection it belongs to, or 0. */
     val eventId: Long,
+    /** Marked by the user on the PC, so it is not deleted with the others. */
+    val flagged: Boolean = false,
 ) {
     val localTime: LocalDateTime get() = localTime(time)
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("kind", kind).put("cameraId", cameraId)
-        .put("camera", camera).put("time", time).put("text", text).put("eventId", eventId)
+        .put("camera", camera).put("time", time).put("text", text).put("eventId", eventId).put("flagged", flagged)
 
     companion object {
         const val FACE = "face"
@@ -105,6 +107,7 @@ data class ServerSighting(
             json.getLong("time"),
             json.optString("text"),
             json.optLong("eventId"),
+            json.optBoolean("flagged"),
         )
     }
 }

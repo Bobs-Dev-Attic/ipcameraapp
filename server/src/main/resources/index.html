@@ -45,6 +45,17 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 #tabs button:hover { color: inherit; background: #1d1b22 } #tabs button[aria-selected=true] { color: var(--accent); border-color: var(--accent) }
 #tabs button.note::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-left: 8px; vertical-align: middle }
 #tabs button.trouble::after { background: var(--bad) } section:focus { outline: none } section > h2:first-child { margin-top: 0 }
+.stage { position: relative; overflow: hidden; background: #000; border-radius: 12px; aspect-ratio: 16/9; touch-action: none; user-select: none; max-height: 78vh; max-width: calc(78vh * var(--shape, 1.7778)); margin: 0 auto }
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px } .stage.zoomed { cursor: grab } .stage.drawing { cursor: crosshair }
+.stage:fullscreen { max-height: none; max-width: none; border-radius: 0; width: min(100vw, 100vh * var(--shape, 1.7778)); height: auto; margin: auto }
+.content { position: absolute; inset: 0; transform-origin: 0 0 } .content > * { position: absolute; inset: 0; width: 100%; height: 100% } .content svg { pointer-events: none }
+.message { position: absolute; inset: auto 0 12px; text-align: center; margin: 0 16px; pointer-events: none; text-shadow: 0 0 4px #000 }
+.bar { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 10px 0 } .bar h2 { margin: 0 } .bar.middle { justify-content: center }
+button.tool, .keys button { background: #2b2930; color: inherit; padding: 8px 14px } button[aria-pressed=true] { background: var(--accent); color: #381e72 }
+.tools { background: #1d1b22; border-radius: 12px; padding: 8px 20px 16px; margin: 8px 0 } .tools > label { display: inline-flex; margin-right: 16px } .kinds { display: grid; gap: 8px } .kinds summary { padding: 6px 0 } .kinds details fieldset { padding: 4px 0 12px 24px }
+.saving { position: sticky; bottom: 0; background: #2b2930; border-radius: 12px; padding: 12px 16px; margin-top: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+#timeline { width: 100%; height: 70px; display: block; cursor: pointer; touch-action: none; margin-top: 12px } #timeline:focus-visible { outline: 2px solid var(--accent) }
+#playClock { font: 600 20px Consolas, monospace; min-width: 130px } #playEvents img { aspect-ratio: 16/9; object-fit: cover } #cameras .look { cursor: pointer }
 </style>
 </head>
 <body>
@@ -57,6 +68,7 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 
 <div id="tabs" role="tablist" aria-label="Sections">
   <button role="tab" id="camerasTab" aria-controls="camerasPanel" aria-selected="true">Cameras</button>
+  <button role="tab" id="recordingsTab" aria-controls="recordingsPanel" aria-selected="false" tabindex="-1">Recordings</button>
   <button role="tab" id="eventsTab" aria-controls="eventsPanel" aria-selected="false" tabindex="-1">Events</button>
   <button role="tab" id="detectTab" aria-controls="detectPanel" aria-selected="false" tabindex="-1">Detection</button>
   <button role="tab" id="phonesTab" aria-controls="phonesPanel" aria-selected="false" tabindex="-1">Phones</button>
@@ -66,6 +78,8 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 </div>
 
 <section id="camerasPanel" role="tabpanel" aria-labelledby="camerasTab" tabindex="-1">
+<div id="live" hidden></div>
+<div id="cameraList">
 <div id="cameras"></div>
 <p id="addPart"><button id="add">Add a camera</button></p>
 <form id="camera" hidden>
@@ -96,6 +110,53 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 </form>
 
 <p class="soft">Set Windows to never sleep (Settings, System, Power), because nothing is recorded while the PC sleeps.</p>
+</div>
+</section>
+
+<section id="recordingsPanel" role="tabpanel" aria-labelledby="recordingsTab" tabindex="-1" hidden>
+<p class="soft" id="noRecordings">There is no camera yet. Add one under Cameras.</p>
+<div id="playAll" hidden>
+<div class="bar">
+  <select id="playCamera" aria-label="Camera"></select>
+  <button class="plain" id="dayBefore" aria-label="The day before">‹</button><input type="date" id="playDay" aria-label="Day"><button class="plain" id="dayAfter" aria-label="The day after">›</button>
+  <form id="playGo" class="bar" style="margin:0"><input type="time" id="playTime" step="1" aria-label="Time"><button class="plain">Go to time</button></form>
+</div>
+<div id="playStage" class="stage" tabindex="0" role="group" aria-label="Recording. Plus and minus zoom.">
+  <div id="playContent" class="content"><video id="playVideo" playsinline preload="auto"></video><svg id="playLayer" viewBox="0 0 1778 1000" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  <p id="playNote" class="message" role="status"></p>
+</div>
+<canvas id="timeline" tabindex="0" role="slider" aria-label="Time of day"></canvas>
+<div class="bar middle keys">
+  <button id="playBefore" title="The detection before (P)">⏮ Detection</button>
+  <button id="playBack" aria-pressed="false" title="Play backwards (J)">◀◀ Rewind</button>
+  <button id="playLess" title="10 seconds back (←)">−10 s</button>
+  <button id="playPrevious" title="One picture back (,)">◀| Frame</button>
+  <button id="playPause" title="Play or pause (space)">▶ Play</button>
+  <button id="playNext" title="One picture forward (.)">Frame |▶</button>
+  <button id="playMore" title="10 seconds forward (→)">+10 s</button>
+  <button id="playAfter" title="The next detection (N)">Detection ⏭</button>
+</div>
+<div class="bar middle">
+  <span id="playClock"></span>
+  <label>Speed <select id="playSpeed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+  <label>Timeline <select id="playSpan"><option value="">zoom to…</option><option value="86400000">whole day</option><option value="21600000">6 hours</option><option value="3600000">1 hour</option><option value="600000">10 minutes</option></select></label>
+  <label><input type="checkbox" id="playMarks" checked> Mark objects</label>
+  <label><input type="checkbox" id="playSound" checked> Sound</label>
+</div>
+<div class="bar middle" id="playZoom"><button class="plain" id="playPhoto">Save photo</button></div>
+<h2>Export a clip</h2>
+<div class="bar keys">
+  <button id="pickStart" title="Or press I">Start here</button><button id="pickEnd" title="Or press O">End here</button>
+  <button class="plain" style="background:none;color:var(--accent)" id="pickPlay" disabled>Play the clip</button><button class="plain" style="background:none;color:var(--accent)" id="pickClear" hidden>Clear</button>
+</div>
+<p class="soft" id="pickText"></p>
+<label><input type="checkbox" id="exportConvert"> Convert to H.264, which plays everywhere. Takes longer, and 4K becomes Full HD.</label>
+<p><button id="export" disabled>Export</button> <span id="exported" role="status"></span></p>
+<h2>Detections</h2>
+<p><label>Show <select id="playKind"><option value="">all detections</option></select></label></p>
+<div id="playEvents" class="small"></div>
+<p class="soft" id="playNone"></p>
+</div>
 </section>
 
 <section id="eventsPanel" role="tabpanel" aria-labelledby="eventsTab" tabindex="-1" hidden>
@@ -106,15 +167,22 @@ form { display: grid; gap: 12px; max-width: 560px } form a { color: var(--accent
 <div id="facesPart" hidden>
 <h2>Faces</h2>
 <div id="faces" class="small"></div>
-<p><button class="plain" id="deleteFaces">Delete all faces</button></p>
+<p><button class="plain" id="deleteFaces">Delete all but the flagged ones</button></p>
 </div>
+
+<h2>Flagged plates</h2>
+<p class="soft">These alert whenever a camera reads them, if reading plates is on for it. You can also flag a plate or a face below: flagged pictures are kept until you delete them.</p>
+<div id="flagged"></div>
+<form id="flagPlate" class="bar"><input type="text" id="flagText" placeholder="Plate, such as 7ABC123" aria-label="Plate" maxlength="16" spellcheck="false" autocomplete="off" required>
+  <input type="text" id="flagNote" placeholder="Note, such as Neighbor" aria-label="Note" maxlength="60" autocomplete="off"><button>Flag</button> <span id="flagState" role="status"></span></form>
+<p><label><input type="checkbox" id="onlyFlagged"> Show only flagged faces and plates</label></p>
 
 <div id="platesPart" hidden>
 <h2>License plates</h2>
 <p><input type="search" id="search" placeholder="Search a plate" aria-label="Search a plate" spellcheck="false"></p>
 <div id="plates" class="small"></div>
 <p class="soft" id="noPlates"></p>
-<p><button class="plain" id="deletePlates">Delete all plates</button></p>
+<p><button class="plain" id="deletePlates">Delete all but the flagged ones</button></p>
 </div>
 
 </section>
@@ -272,6 +340,7 @@ function showTab() {
     tab.setAttribute('aria-selected', on); tab.tabIndex = on ? 0 : -1
     $(tab.getAttribute('aria-controls')).hidden = !on
   }
+  document.dispatchEvent(new Event('tab'))
 }
 function goTo(tab) { history.replaceState(null, '', '#' + tab.id.slice(0, -3)); showTab() }
 for (const tab of tabs) tab.onclick = () => goTo(tab)
@@ -299,7 +368,7 @@ async function refresh() {
     if (version && version !== state.version) return location.reload()
     version = state.version
     choices = setup.choices
-    showCameras(state.cameras, setup.cameras); showUpdates(setup.updates)
+    showCameras(state.cameras, setup.cameras, setup.detection); player.setCameras(setup.cameras); showFlagged(setup.detection.flaggedPlates); showUpdates(setup.updates)
     $('phones').replaceChildren(...setup.phones.map(p => {
       const remove = make('button', 'Remove', 'plain')
       remove.onclick = () => confirm(`Remove ${p.name}? It can then no longer see the recordings.`) && send('DELETE', '/phones/' + p.id).then(refresh)
@@ -316,7 +385,7 @@ async function refresh() {
     mark('updates', setup.updates.stage === 'failed', setup.updates.newer && 'A new version is available')
     showPace(setup.pictureMs, state.cameras.length)
     $('modelProblem').textContent = setup.modelProblem && `The chosen model is not in use: ${setup.modelProblem}`
-    const looks = JSON.stringify(state.cameras.map(c => [c.id, c.name]))
+    const looks = JSON.stringify([state.cameras.map(c => [c.id, c.name]), setup.detection.cameras])
     if (looks !== shownLooks) { shownLooks = looks; fillDetection(setup.detection, state.cameras); fillMailCameras(setup.mail, state.cameras) }
     if (!filled) {
       const storage = setup.storage
@@ -340,23 +409,22 @@ async function refresh() {
   }
 }
 let shownCameras = ''
-function showCameras(states, cameras) {
-  const key = JSON.stringify([states, cameras])
+function showCameras(states, cameras, detection) {
+  const key = JSON.stringify([states, cameras, detection.cameras])
   if (key !== shownCameras) {
     shownCameras = key
     $('cameras').replaceChildren(...states.map(c => {
       const camera = cameras.find(one => one.id === c.id), picture = make('img', '', 'look')
-      const watch = make('button', 'Recordings', 'plain'), edit = make('button', 'Edit', 'plain')
-      picture.alt = ''; picture.dataset.id = c.id; picture.hidden = true
-      watch.onclick = () => showRecordings(c.id, c.name)
-      edit.onclick = () => openCamera(camera)
-      const line = row(make('span', c.name), make('span', c.state, c.recording ? 'good' : 'bad'), watch, edit)
+      const watch = () => openLive(camera, { ...NO_LOOK, ...detection.cameras[c.id] })
+      picture.alt = ''; picture.dataset.id = c.id; picture.hidden = true; picture.onclick = watch
+      const line = row(make('span', c.name), make('span', c.state, c.recording ? 'good' : 'bad'), button('Live', watch), button('Recordings', () => openRecordings(c.id)), button('Edit', () => openCamera(camera)))
       line.prepend(picture)
       line.children[1].style.flex = 1
       return line
     }))
     if (!states.length) $('cameras').append(make('p', 'None yet. Add one here, or connect a phone, whose app can hand over its cameras.', 'soft'))
   }
+  if ($('cameraList').hidden || $('camerasPanel').hidden) return
   for (const picture of $('cameras').querySelectorAll('img')) {
     const next = new Image()
     next.onload = () => { picture.src = next.src; picture.hidden = false }
@@ -420,47 +488,6 @@ $('camera').onsubmit = event => {
 $('cameraRemove').onclick = () => confirm(`Stop recording ${editing.name}? Its recordings stay until their space is needed, but are no longer shown here.`) &&
   attempt('cameraSaved', 'Removing…', '', async () => { await send('DELETE', '/cameras/' + editing.id); closeCamera() })
 
-/* Plays what was recorded on a day, one piece after the other. */
-async function showRecordings(id, name) {
-  const day = make('input'), slider = make('input'), when = make('p', '', 'soft'), video = make('video')
-  const today = new Date(); today.setMinutes(today.getMinutes() - today.getTimezoneOffset())
-  day.type = 'date'; day.setAttribute('aria-label', 'Day'); day.value = day.max = today.toISOString().slice(0, 10)
-  slider.type = 'range'; slider.min = 0; slider.max = 1439; slider.style.width = '100%'; slider.setAttribute('aria-label', 'Time of day')
-  video.controls = true; video.style.width = '80vw'; video.style.aspectRatio = '16/9'; video.style.background = '#000'
-  let pieces = [], now = -1
-  const time = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const play = index => {
-    now = index
-    const piece = pieces[index]
-    if (!piece) return
-    const start = new Date(piece[0])
-    slider.value = start.getHours() * 60 + start.getMinutes()
-    when.textContent = `${time(piece[0])} to ${time(piece[1])}`
-    video.src = `/recordings/${id}/${piece[0]}`
-    video.play().catch(() => {})
-  }
-  const load = async () => {
-    if (!day.value) return
-    const from = new Date(day.value + 'T00:00'), to = new Date(from); to.setDate(to.getDate() + 1)
-    try { pieces = (await get(`/recordings/${id}?from=${+from}&to=${+to}`)).filter(piece => piece[0] >= +from) } catch (e) { pieces = []; when.textContent = e.message; return }
-    slider.disabled = !pieces.length
-    if (pieces.length) play(pieces.length - 1); else { video.removeAttribute('src'); video.load(); when.textContent = 'Nothing was recorded on this day, or it was deleted.' }
-  }
-  slider.oninput = () => { when.textContent = clock(Number(slider.value)) }
-  slider.onchange = () => {
-    const wanted = new Date(day.value + 'T' + clock(Number(slider.value)))
-    const index = pieces.findIndex(piece => piece[1] > +wanted)
-    play(index < 0 ? pieces.length - 1 : index)
-  }
-  video.onended = () => { if (now + 1 < pieces.length) play(now + 1); else when.textContent = 'That was the newest finished recording. A new one is ready every minute.' }
-  video.onerror = () => { if (video.getAttribute('src')) when.textContent = NOT_PLAYED }
-  day.onchange = load
-  $('title').textContent = `Recordings of ${name}`
-  $('media').replaceChildren(day, video, slider, when)
-  $('viewer').showModal()
-  load()
-}
-
 let installing = false
 function showUpdates(updates) {
   const busy = ['starting', 'downloading', 'installing'].includes(updates.stage)
@@ -477,7 +504,7 @@ function showUpdates(updates) {
 $('check').onclick = () => attempt('checked', 'Asking GitHub…', '', () => send('POST', '/updates/check'))
 $('install').onclick = () => confirm('Download and install the new version now? Recording pauses for a minute or two.') &&
   attempt('checked', '', '', () => send('POST', '/updates/install'))
-const NOT_PLAYED = 'This browser cannot play the camera’s video format (H.265). The app on your phone can, or install “HEVC Video Extensions” from the Microsoft Store.'
+const NOT_PLAYED = 'This browser cannot play the camera’s video format (H.265). Choose “Show in the recordings”, which converts it, or install “HEVC Video Extensions” from the Microsoft Store.'
 function tile(event) {
   const button = make('button'), picture = make('img')
   picture.src = `/events/${event.id}/photo`; picture.alt = ''; picture.loading = 'lazy'
@@ -488,9 +515,11 @@ function tile(event) {
     media.src = `/events/${event.id}/${event.clip ? 'clip' : 'photo'}`
     if (event.clip) {
       media.controls = media.autoplay = true
-      media.onerror = () => $('media').replaceChildren(make('p', NOT_PLAYED))
+      media.onerror = () => media.replaceWith(make('p', NOT_PLAYED))
     }
-    $('media').replaceChildren(media)
+    const show = make('button', 'Show in the recordings', 'plain')
+    show.onclick = () => { $('viewer').close(); openRecordings(event.cameraId, event.time - 3000) }
+    $('media').replaceChildren(media, show)
     if (event.path) $('media').append(way(event))
     $('viewer').showModal()
   }
@@ -513,9 +542,10 @@ function way(event) {
 }
 let shownFaces = '', shownPlates = ''
 async function showSightings() {
-  const [faces, plates] = await Promise.all([get('/sightings?kind=face'), get('/sightings?kind=plate&text=' + encodeURIComponent($('search').value))]).catch(() => [{ sightings: [] }, { sightings: [] }])
-  $('facesPart').hidden = !faces.sightings.length
-  $('platesPart').hidden = !plates.sightings.length && !$('search').value
+  const only = $('onlyFlagged').checked ? '&flagged=1' : ''
+  const [faces, plates] = await Promise.all([get('/sightings?kind=face' + only), get('/sightings?kind=plate' + only + '&text=' + encodeURIComponent($('search').value))]).catch(() => [{ sightings: [] }, { sightings: [] }])
+  $('facesPart').hidden = !faces.sightings.length && !only
+  $('platesPart').hidden = !plates.sightings.length && !$('search').value && !only
   $('noPlates').textContent = plates.sightings.length ? '' : 'No plate matches.'
   if (JSON.stringify(faces) !== shownFaces) { shownFaces = JSON.stringify(faces); $('faces').replaceChildren(...faces.sightings.map(sighting)) }
   if (JSON.stringify(plates) !== shownPlates) { shownPlates = JSON.stringify(plates); $('plates').replaceChildren(...plates.sightings.map(sighting)) }
@@ -526,20 +556,38 @@ function sighting(s) {
   picture.src = `/sightings/${s.id}/photo`; picture.alt = s.text ? '' : 'Face'; picture.loading = 'lazy'
   button.append(picture)
   if (s.text) button.append(make('div', s.text, 'plate'))
-  button.append(make('div', when, 'soft'))
+  button.append(make('div', (s.flagged ? '⚑ Flagged, ' : '') + when, 'soft'))
   button.onclick = () => {
     $('title').textContent = s.text ? `${s.text}: ${when}` : when
     const large = make('img'), remove = make('button', 'Delete', 'plain')
     large.src = picture.src; large.alt = picture.alt
     remove.onclick = () => send('DELETE', '/sightings/' + s.id).then(() => { $('viewer').close(); showSightings() })
-    $('media').replaceChildren(large, remove)
+    const flag = make('button', s.flagged ? 'Remove the flag' : 'Flag', 'plain'), show = make('button', 'Show in the recordings', 'plain')
+    flag.onclick = () => send('PUT', '/sightings/' + s.id, { flagged: !s.flagged }).then(() => { $('viewer').close(); refresh() })
+    show.onclick = () => { $('viewer').close(); openRecordings(s.cameraId, s.time - 5000) }
+    $('media').replaceChildren(large, flag, show, remove)
     $('viewer').showModal()
   }
   return button
 }
-$('search').oninput = showSightings
-$('deleteFaces').onclick = () => confirm('Delete all saved faces?') && send('DELETE', '/sightings?kind=face').then(showSightings)
-$('deletePlates').onclick = () => confirm('Delete all saved plates?') && send('DELETE', '/sightings?kind=plate').then(showSightings)
+$('search').oninput = $('onlyFlagged').onchange = showSightings
+let shownFlagged = ''
+function showFlagged(plates) {
+  if (JSON.stringify(plates) === shownFlagged) return
+  shownFlagged = JSON.stringify(plates)
+  $('flagged').replaceChildren(...Object.entries(plates).sort().map(([text, note]) => {
+    const words = make('span', note), remove = make('button', 'Remove the flag', 'plain')
+    words.prepend(make('span', text + ' ', 'plate'))
+    remove.onclick = () => send('DELETE', '/plates/' + text).then(refresh)
+    return row(words, remove)
+  }))
+}
+$('flagPlate').onsubmit = event => {
+  event.preventDefault()
+  attempt('flagState', '', '', async () => { await send('POST', '/plates', { text: $('flagText').value, note: $('flagNote').value }); $('flagText').value = $('flagNote').value = '' })
+}
+$('deleteFaces').onclick = () => confirm('Delete all saved faces that are not flagged?') && send('DELETE', '/sightings?kind=face').then(showSightings)
+$('deletePlates').onclick = () => confirm('Delete all saved plates that are not flagged?') && send('DELETE', '/sightings?kind=plate').then(showSightings)
 
 function showPace(ms, cameras) {
   if (!ms) { $('pace').textContent = ''; return }
@@ -548,7 +596,6 @@ function showPace(ms, cameras) {
     ? 'That may be too slow for this many cameras: something quick can be missed. Choose a lighter model.'
     : `That is enough for about ${Math.round(each)} pictures per second from each camera.`)
 }
-const KINDS = { PEOPLE: 'People', VEHICLES: 'Vehicles', ANIMALS: 'Animals', BAGS: 'Bags' }
 function tick(text, name, on) {
   const label = make('label'), box = make('input')
   box.type = 'checkbox'; box.name = name; box.checked = on
@@ -566,18 +613,13 @@ function choice(text, name, options, value) {
 function fillDetection(detection, cameras) {
   $('objects').value = detection.objects; $('sounds').value = detection.sounds; $('keepDays').value = detection.keepDays
   $('looks').replaceChildren(...cameras.map(camera => {
-    const look = detection.cameras[camera.id] || { follow: true, sureness: 0, groups: [], sensitivity: '' }
-    const details = make('details'), inside = make('div', '', 'inside'), kinds = make('fieldset')
+    const look = { ...NO_LOOK, ...detection.cameras[camera.id] }
+    const details = make('details'), inside = make('div', '', 'inside')
     details.dataset.id = camera.id
-    kinds.append(make('legend', 'Look only for these. None means everything, or what the app chose.'),
-      ...Object.entries(KINDS).map(([key, words]) => tick(words, key, look.groups.includes(key))))
+    details.fields = lookFields(look)
     inside.append(
       tick('Follow each object: one clip and alert per visitor, however long they stay', 'follow', look.follow),
-      tick('Save a picture of each visitor’s face', 'faces', look.faces),
-      tick('Read license plates', 'plates', look.plates),
-      make('p', 'Faces and plates need the camera’s large stream, which is more work for the PC. The camera has to be near enough: a plate should fill about a twentieth of the picture’s width.', 'soft'),
-      kinds,
-      choice('How sure to be of an object', 'sureness', [[0, 'as set in the app, or usual'], ...[30, 40, 50, 60, 70, 80].map(n => [n, `at least ${n} %`])], look.sureness),
+      details.fields,
       choice('Sensitivity for sounds', 'sensitivity', [['', 'as set in the app, or medium'], ['LOW', 'low'], ['MEDIUM', 'medium'], ['HIGH', 'high']], look.sensitivity))
     details.append(make('summary', camera.name), inside)
     return details
@@ -587,15 +629,14 @@ function fillDetection(detection, cameras) {
 $('detection').onsubmit = async event => {
   event.preventDefault()
   $('detectionSaved').textContent = 'Saving…'; $('detectionSaved').className = ''
+  try {
   const cameras = {}
-  for (const details of $('looks').querySelectorAll('details')) {
+  for (const details of $('looks').querySelectorAll('details[data-id]')) {
     const field = name => details.querySelector(`[name=${name}]`)
     cameras[details.dataset.id] = {
-      follow: field('follow').checked, faces: field('faces').checked, plates: field('plates').checked,
-      groups: Object.keys(KINDS).filter(key => field(key).checked), sureness: Number(field('sureness').value), sensitivity: field('sensitivity').value,
+      ...details.fields.value(), follow: field('follow').checked, sensitivity: field('sensitivity').value,
     }
   }
-  try {
     await send('PUT', '/detection', { objects: $('objects').value, sounds: $('sounds').value, keepDays: Number($('keepDays').value), cameras })
     $('detectionSaved').textContent = 'Saved'
   } catch (e) { $('detectionSaved').textContent = e.message; $('detectionSaved').className = 'bad' }
@@ -725,7 +766,9 @@ $('mail').onsubmit = event => {
   attempt('mailSaved', 'Saving…', 'Saved', async () => { await send('PUT', '/mail', mailEntered()); fillMail((await get('/setup')).mail) })
 }
 $('mailTest').onclick = () => attempt('mailSaved', 'Sending…', 'Sent. Look into your inbox, and the spam folder.', () => send('POST', '/mail/test', mailEntered()))
-refresh(); setInterval(refresh, 5000)
 </script>
+<script src="/live.js"></script>
+<script src="/recordings.js"></script>
+<script>showTab(); refresh(); setInterval(refresh, 5000)</script>
 </body>
 </html>

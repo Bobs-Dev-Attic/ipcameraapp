@@ -38,24 +38,36 @@ class Sightings(private val folder: File) {
         return sighting
     }
 
-    /** Newest first. [text] is part of a plate, however it is written. */
+    /** Newest first, or only the flagged ones. [text] is part of a plate, however it is written. */
     @Synchronized
-    fun find(kind: String?, text: String, most: Int): List<ServerSighting> {
+    fun find(kind: String?, text: String, most: Int, flagged: Boolean = false): List<ServerSighting> {
         val wanted = text.uppercase().filter { it.isLetterOrDigit() }
         return sightings.descendingMap().values.asSequence()
-            .filter { (kind == null || it.kind == kind) && wanted in it.text }.take(most).toList()
+            .filter { (kind == null || it.kind == kind) && wanted in it.text && (it.flagged || !flagged) }.take(most).toList()
     }
+
+    @Synchronized
+    fun find(id: Long): ServerSighting? = sightings[id]
 
     fun delete(id: Long) = remove { it.id == id }
 
-    fun deleteAll(kind: String) = remove { it.kind == kind }
+    /** Flagged ones stay until they are deleted one by one. */
+    fun deleteAll(kind: String) = remove { it.kind == kind && !it.flagged }
 
-    fun deleteBefore(time: Long) = remove { it.time < time }
+    fun deleteBefore(time: Long) = remove { it.time < time && !it.flagged }
+
+    @Synchronized
+    fun flag(flagged: Boolean, which: (ServerSighting) -> Boolean) {
+        val changed = sightings.values.filter { it.flagged != flagged && which(it) }
+        if (changed.isEmpty()) return
+        changed.forEach { sightings[it.id] = it.copy(flagged = flagged) }
+        save()
+    }
 
     /** Makes room. Returns false if there was nothing. */
     @Synchronized
     fun deleteOldest(): Boolean {
-        val first = sightings.firstEntry()?.key ?: return false
+        val first = (sightings.values.firstOrNull { !it.flagged } ?: sightings.values.firstOrNull())?.id ?: return false
         delete(first)
         return true
     }

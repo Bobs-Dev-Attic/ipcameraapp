@@ -14,6 +14,8 @@ import java.awt.image.BufferedImage
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -60,6 +62,14 @@ class CameraWorker(
     /** The newest picture and when it came, for the photo of a sound. */
     @Volatile
     private var seen: Pair<Picture, Long>? = null
+
+    /** The objects in the newest picture that was looked at, and when that was. */
+    @Volatile
+    private var shown: Pair<Found, Long>? = null
+
+    /** The spelling of the path that the camera understood last. */
+    @Volatile
+    private var known = 0
 
     /** Whether to ask for the sound without the video. */
     private var soundAlone = true
@@ -152,6 +162,7 @@ class CameraWorker(
 
     private fun record(spelling: Int): Int {
         val stream = open(StreamType.MAIN, spelling)
+        known = spelling
         val folder = library.folder(camera.id)
         // The size of the file says little: a dark, still scene hardly makes it grow.
         val aliveAt = AtomicLong(System.nanoTime())
@@ -191,8 +202,9 @@ class CameraWorker(
         val (width, height) = ffmpeg.size(stream.url) ?: throw IOException("no video")
         val shownWidth = minOf(width, if (look.closeUp) CLOSE_UP_WIDTH else MOST_WIDTH) / 2 * 2
         val shownHeight = (height * shownWidth / width) / 2 * 2
-        val process = ffmpeg.pictures(stream.url, shownWidth, shownHeight, if (watches) RATE else 1, ::noteError)
-        val latest = AtomicReference<Picture?>()
+        val times = LinkedBlockingQueue<Long>()
+        val process = ffmpeg.pictures(stream.url, shownWidth, shownHeight, if (watches) RATE else 1, times::add, ::noteError)
+        val latest = AtomicReference<Pair<Picture, Long>?>()
         val reader = thread(name = "pictures", isDaemon = true) {
             // Read at once even if the last ones are still being looked at, or the camera would have to wait.
             runCatching {
@@ -200,7 +212,9 @@ class CameraWorker(
                 while (true) {
                     val data = ByteArray(shownWidth * shownHeight * 3)
                     input.readFully(data)
-                    latest.set(Picture(shownWidth, shownHeight, data))
+                    val now = System.currentTimeMillis()
+                    val time = times.poll(1, TimeUnit.SECONDS)?.takeIf { now - it in 0..MOST_DELAY_MS } ?: now
+                    latest.set(Picture(shownWidth, shownHeight, data) to time)
                 }
             }
         }
@@ -212,7 +226,7 @@ class CameraWorker(
         run(process) {
             var seenAt = System.nanoTime()
             while (!closed) {
-                val picture = latest.getAndSet(null)
+                val (picture, time) = latest.getAndSet(null) ?: (null to 0L)
                 if (picture == null) {
                     if (!reader.isAlive || System.nanoTime() - seenAt > SILENCE_NS) break
                     Thread.sleep(10)
@@ -228,7 +242,7 @@ class CameraWorker(
                 }
                 if ((camera.detect || look.closeUp) && now >= nextLook) {
                     nextLook = now + pause
-                    watcher.look(picture, now)
+                    watcher.look(picture, now, time)
                 }
             }
         }
@@ -242,21 +256,26 @@ class CameraWorker(
         private val tracker = Tracker()
         private val portraits = if (look.closeUp) Portraits(camera, look, senses.closeups) { news.onCloseup(camera, it) } else null
 
+        private val names = look.kinds ?: camera.detectGroups.flatMap { it.names }.toSet()
+
         /** Close-ups need people and vehicles, even if those are not to make events. */
-        private val sought = if (!look.closeUp || camera.detectGroups.isEmpty()) {
-            camera
+        private val sought = if (names.isEmpty()) {
+            names
         } else {
-            val extra = listOfNotNull(ObjectGroup.PEOPLE.takeIf { look.faces }, ObjectGroup.VEHICLES.takeIf { look.plates })
-            camera.copy(detectGroups = camera.detectGroups + extra)
+            names + listOfNotNull(ObjectGroup.PEOPLE.takeIf { look.faces }, ObjectGroup.VEHICLES.takeIf { look.plates }).flatMap { it.names }
         }
-        private val names = camera.detectGroups.flatMap { it.names }.toSet()
+        private val marks = MarkWriter(library.marks, camera.id)
         private var lastNow = 0L
 
-        fun look(picture: Picture, now: Long) {
+        /** [time] is when the picture came, by the clock. */
+        fun look(picture: Picture, now: Long, time: Long) {
             lastNow = now
-            val all = senses.eyes.look(picture, sought)
+            val all = senses.eyes.look(picture, camera, sought)
             val step = tracker.update(all.counting + all.outside, now)
+            // Without what is only another name for the same object.
+            shown = Found(all.counting.filter(step.seen::containsKey), all.outside.filter(step.seen::containsKey)) to System.nanoTime()
             step.ended.forEach(::ended)
+            quietly { marks.see(step.seen.values.toSet(), time) }
             if (camera.detect) report(picture, Found(all.counting.filter(::wanted), all.outside.filter(::wanted)), step, now)
             portraits?.look(picture, all.counting.mapNotNull { step.seen[it] }, now)
         }
@@ -281,10 +300,22 @@ class CameraWorker(
 
         private fun ended(track: Track) {
             portraits?.ended(track, lastNow)
+            marks.ended(track)
             track.eventId?.let { news.onFollowed(it, ((track.lastAt - track.firstAt) / 1_000).toInt(), track.pathText()) }
         }
 
-        fun end() = tracker.end().forEach(::ended)
+        fun end() {
+            tracker.end().forEach(::ended)
+            quietly { marks.save(System.currentTimeMillis()) }
+        }
+
+        /** If the disk is gone, that is found out and told elsewhere. */
+        private fun quietly(write: () -> Unit) {
+            try {
+                write()
+            } catch (_: IOException) {
+            }
+        }
     }
 
     private fun listen(first: Int): Int {
@@ -330,10 +361,30 @@ class CameraWorker(
         return stream.spelling
     }
 
-    /** What the camera shows now, or black if no video arrives. */
     /** What the camera shows now, or null if nothing is looking at its video. */
     fun preview(): ByteArray? =
         seen?.takeIf { System.nanoTime() - it.second < PREVIEW_NS }?.first?.jpeg(Area.ALL, camera, PREVIEW_SIZE)
+
+    /** What is in the picture now, or null if nobody is looking. */
+    fun objects(): Found? = shown?.takeIf { System.nanoTime() - it.second < FRESH_NS }?.first
+
+    /** Opens the camera's video for the page. Fails if the camera cannot be reached or has refused the login. */
+    fun live(sharp: Boolean): Process {
+        if (rejected) throw IOException("The camera refused the login.")
+        val kinds = when {
+            camera.customPath.isNotBlank() -> listOf(StreamType.MAIN)
+            sharp -> listOf(StreamType.MAIN, StreamType.SUB)
+            else -> listOf(StreamType.SUB, StreamType.MAIN)
+        }
+        for (kind in kinds) for (spelling in camera.spellings.indices.sortedBy { it != known % camera.spellings.size }) {
+            try {
+                return ffmpeg.live(open(kind, spelling).url, camera, sharp)
+            } catch (_: WrongPath) {
+                // Another one may do.
+            }
+        }
+        throw IOException("The camera has no such stream.")
+    }
 
     private fun photo(): Picture = seen?.takeIf { System.nanoTime() - it.second < FRESH_NS }?.first
         ?: Picture(BufferedImage(640, 360, BufferedImage.TYPE_3BYTE_BGR))
@@ -360,6 +411,7 @@ class CameraWorker(
     }
 
     companion object {
+        private const val MOST_DELAY_MS = 20_000L
         /** Turns bytes, the lower one of each pair first, into samples from -1 to 1. */
         fun samples(data: ByteArray) = FloatArray(data.size / 2) {
             ((data[it * 2 + 1].toInt() shl 8) or (data[it * 2].toInt() and 0xFF)) / 32_768f
