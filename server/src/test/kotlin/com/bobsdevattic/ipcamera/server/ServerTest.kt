@@ -4,10 +4,13 @@ import com.bobsdevattic.ipcamera.AlertSettings
 import com.bobsdevattic.ipcamera.Camera
 import com.bobsdevattic.ipcamera.CrossingWay
 import com.bobsdevattic.ipcamera.NotPaired
+import com.bobsdevattic.ipcamera.ObjectGroup
 import com.bobsdevattic.ipcamera.Pairing
+import com.bobsdevattic.ipcamera.Sensitivity
 import com.bobsdevattic.ipcamera.ServerClient
 import com.bobsdevattic.ipcamera.ServerEvent
 import com.bobsdevattic.ipcamera.ServerSegment
+import com.bobsdevattic.ipcamera.ServerSighting
 import com.bobsdevattic.ipcamera.StreamType
 import com.bobsdevattic.ipcamera.TripWire
 import com.bobsdevattic.ipcamera.WrongServer
@@ -48,7 +51,7 @@ class ServerTest {
 
     private fun start(): Web {
         config = Config(folder.root.resolve("config.json"), folder.root.resolve("recordings"))
-        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), eyes, ears).also { closing.add(it) }
+        engine = Engine(config, Ffmpeg(File(System.getProperty("ipcamera.ffmpeg"))), senses).also { closing.add(it) }
         engine.start()
         return Web(config, engine, Identity.load(folder.root.resolve("identity.p12"))).also {
             closing.add(0, it)
@@ -59,11 +62,15 @@ class ServerTest {
     @After
     fun close() = closing.forEach { it.close() }
 
-    private fun page(method: String, path: String, host: String? = null, header: Boolean = true): Pair<Int, String> {
+    private fun page(method: String, path: String, host: String? = null, header: Boolean = true, body: String? = null): Pair<Int, String> {
         val connection = URI("http://127.0.0.1:${Web.PAGE_PORT}$path").toURL().openConnection() as HttpURLConnection
         connection.requestMethod = method
         if (host != null) connection.setRequestProperty("Host", host)
         if (header) connection.setRequestProperty("X-IP-Camera", "1")
+        if (body != null) {
+            connection.doOutput = true
+            connection.outputStream.use { it.write(body.toByteArray()) }
+        }
         val status = connection.responseCode
         return status to (if (status < 400) connection.inputStream else connection.errorStream).use { it.readBytes().toString(Charsets.UTF_8) }
     }
@@ -160,6 +167,46 @@ class ServerTest {
         }
     }
 
+    private fun sight(kind: String, text: String, time: Long) =
+        checkNotNull(engine.library).sightings.add(byteArrayOf(7)) { ServerSighting(it, kind, camera.id, camera.name, time, text, 0) }
+
+    @Test
+    fun `keeps faces and plates for a while`() {
+        val now = System.currentTimeMillis()
+        start()
+        val client = ServerClient(ServerClient.pair("127.0.0.1", code(), "x"))
+        sight(ServerSighting.FACE, "", now)
+        sight(ServerSighting.PLATE, "7ABC123", now - 10_000)
+        sight(ServerSighting.PLATE, "XYZ99", now)
+        assertEquals(listOf("XYZ99", "7ABC123"), client.sightings(ServerSighting.PLATE).map { it.text })
+        val found = client.sightings(ServerSighting.PLATE, "abc 12").single()
+        assertArrayEquals(byteArrayOf(7), client.sightingPhoto(found.id))
+        // They are still there after a restart, without the deleted one.
+        client.deleteSighting(found.id)
+        val again = Sightings(folder.root.resolve("recordings/sightings"))
+        assertEquals(listOf("XYZ99", ""), again.find(null, "", 10).map { it.text })
+        assertFalse("7ABC123" in folder.root.resolve("recordings/sightings/sightings.jsonl").readText())
+        again.deleteBefore(now + 1)
+        assertEquals(0L, again.usedBytes)
+    }
+
+    @Test
+    fun `detection can be set on the page`() {
+        start()
+        ServerClient(ServerClient.pair("127.0.0.1", code(), "x")).put(camera)
+        val look = CameraLook(follow = false, faces = true, sureness = 0.6f, groups = setOf(ObjectGroup.PEOPLE), sensitivity = Sensitivity.HIGH)
+        val new = DetectionSettings(ObjectModel.STRONG, SoundModel.STRONG, 7, mapOf(camera.id to look))
+        assertEquals(200, page("PUT", "/detection", body = new.toJson().toString()).first)
+        assertEquals(new, Config(folder.root.resolve("config.json"), folder.root).detection)
+        assertNull(engine.modelProblem)
+        // The app's own settings stay as they are.
+        assertEquals(camera, config.cameras.single())
+        val used = look.applyTo(camera)
+        assertEquals(setOf(ObjectGroup.PEOPLE), used.detectGroups)
+        assertEquals(0.6f, used.detectThreshold)
+        engine.changeDetection(DetectionSettings())
+    }
+
     @Test
     fun `the page never shows camera passwords`() {
         start()
@@ -176,8 +223,8 @@ class ServerTest {
     }
 
     companion object {
-        private val eyes by lazy { Eyes(2) }
-        private val ears by lazy { Ears() }
+        val models = ModelFolder(File(System.getProperty("ipcamera.models")))
+        private val senses by lazy { Senses(Eyes(models, 2), Ears(models), Closeups(models)) }
     }
 }
 
@@ -243,6 +290,14 @@ class LibraryTest {
         repeat(3) { segment(library, start + it * 60_000L, 60) }
         library.prune(limit = 1_000, minFree = 0, stale = start + 120_001)
         assertEquals(1, library.segments("a", 0, Long.MAX_VALUE).size)
+    }
+
+    @Test
+    fun `remembers how an event went on`() {
+        val library = Library(folder.root)
+        val event = event(library, 1)
+        library.changeEvent(event.id) { it.copy(seconds = 12, path = "1,2 3,4") }
+        for (one in listOf(library, Library(folder.root))) assertEquals(event.copy(seconds = 12, path = "1,2 3,4"), one.event(event.id))
     }
 
     @Test

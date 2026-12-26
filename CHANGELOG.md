@@ -3,6 +3,15 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.32.0 - 2026-12-26
+
+- Windows server: a choice of stronger models on its page, under Detection. Strong and Strongest find smaller and partly hidden objects, and the page shows how fast they are on your PC. The strong sound model recognises more
+- Objects are followed: one clip and alert per visitor, however long they stay. The page shows how long each was in view and the way it went. Can be switched off for each camera
+- Can save a picture of each visitor's face and read license plates, for the cameras you choose. Plates can be searched. Both are off at first, stay on your PC and are deleted after 30 days, or as many as you set
+- Kinds of objects, how sure to be and the sensitivity for sounds can be set on the PC for each camera
+- App: shows the faces and plates from the PC, and how long something was in view
+- The installer is larger, because the models come with it
+
 ## 0.31.0 - 2026-12-26
 
 - Windows server: detects sounds such as talking, barking, vehicles and alarms, with each camera's own sound settings and sensitivity. A sound makes a clip and an alert with a photo, like on the phone

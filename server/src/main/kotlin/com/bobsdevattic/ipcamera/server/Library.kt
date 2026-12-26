@@ -23,6 +23,7 @@ class Library(private val root: File) {
 
     private val segments = ConcurrentHashMap<String, TreeMap<Long, Segment>>()
     private val events = TreeMap<Long, ServerEvent>()
+    val sightings = Sightings(File(root, "sightings"))
     private val eventSizes = HashMap<Long, Long>()
     private val eventList = File(root, "events.jsonl")
     private val lock = Object()
@@ -126,6 +127,14 @@ class Library(private val root: File) {
         eventSizes[id] = photo(id).length() + clip(id).length()
     }
 
+    /** Changes what is known of an event, unless it was deleted. */
+    fun changeEvent(id: Long, change: (ServerEvent) -> ServerEvent) = synchronized(lock) {
+        val event = change(events[id] ?: return@synchronized)
+        events[id] = event
+        // When the list is read, the last line for an event counts.
+        eventList.appendText("${event.toJson()}\n")
+    }
+
     fun event(id: Long): ServerEvent? = synchronized(lock) { events[id] }
 
     /** Newest first. */
@@ -155,7 +164,7 @@ class Library(private val root: File) {
 
     val usedBytes: Long
         get() = segments.values.sumOf { list -> synchronized(list) { list.values.sumOf { it.size } } } +
-            synchronized(lock) { eventSizes.values.sum() }
+            synchronized(lock) { eventSizes.values.sum() } + sightings.usedBytes
 
     /**
      * Deletes what is oldest until at most [limit] bytes are used and [minFree] are free on the disk. Recordings go
@@ -174,7 +183,7 @@ class Library(private val root: File) {
             when {
                 event != null && (segment == null || eventBytes > limit / 2) -> deleteEvent(event)
                 segment != null -> delete(segment.first, segment.second)
-                else -> return
+                else -> if (!sightings.deleteOldest()) return
             }
         }
     }

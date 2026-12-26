@@ -47,12 +47,17 @@ data class ServerEvent(
     val alert: Boolean,
     /** Whether its clip is ready. Until then there is only a photo. */
     val clip: Boolean = false,
+    /** How long it stayed in view, or 0 if that is not known. */
+    val seconds: Int = 0,
+    /** Where it went, for each object like `12,80 14,79` in percent of the picture, with `;` between objects. */
+    val path: String = "",
 ) {
     val localTime: LocalDateTime get() = localTime(time)
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("cameraId", cameraId).put("camera", camera).put("time", time)
         .put("label", label).put("message", message).put("alert", alert).put("clip", clip)
+        .put("seconds", seconds).put("path", path)
 
     companion object {
         fun from(json: JSONObject) = ServerEvent(
@@ -64,6 +69,42 @@ data class ServerEvent(
             json.getString("message"),
             json.getBoolean("alert"),
             json.optBoolean("clip"),
+            json.optInt("seconds"),
+            json.optString("path"),
+        )
+    }
+}
+
+/** A picture of a face or a license plate that the server kept. */
+data class ServerSighting(
+    val id: Long,
+    /** [FACE] or [PLATE]. */
+    val kind: String,
+    val cameraId: String,
+    val camera: String,
+    val time: Long,
+    /** What the plate says. */
+    val text: String,
+    /** The detection it belongs to, or 0. */
+    val eventId: Long,
+) {
+    val localTime: LocalDateTime get() = localTime(time)
+
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("kind", kind).put("cameraId", cameraId)
+        .put("camera", camera).put("time", time).put("text", text).put("eventId", eventId)
+
+    companion object {
+        const val FACE = "face"
+        const val PLATE = "plate"
+
+        fun from(json: JSONObject) = ServerSighting(
+            json.getLong("id"),
+            json.getString("kind"),
+            json.getString("cameraId"),
+            json.getString("camera"),
+            json.getLong("time"),
+            json.optString("text"),
+            json.optLong("eventId"),
         )
     }
 }
@@ -171,6 +212,19 @@ class ServerClient(val link: ServerLink) {
     }
 
     fun photo(id: Long): ByteArray = open("GET", photoPath(id)).inputStream.use(InputStream::readBytes)
+
+    /** The newest faces or plates. [text] is part of a plate. */
+    fun sightings(kind: String, text: String = ""): List<ServerSighting> {
+        val query = java.net.URLEncoder.encode(text, "UTF-8")
+        val array = JSONObject(text("GET", "/sightings?kind=$kind&text=$query")).getJSONArray("sightings")
+        return List(array.length()) { ServerSighting.from(array.getJSONObject(it)) }
+    }
+
+    fun sightingPhoto(id: Long): ByteArray = open("GET", "/sightings/$id/photo").inputStream.use(InputStream::readBytes)
+
+    fun deleteSighting(id: Long) {
+        text("DELETE", "/sightings/$id")
+    }
 
     /** Leaves the server. */
     fun unpair() {

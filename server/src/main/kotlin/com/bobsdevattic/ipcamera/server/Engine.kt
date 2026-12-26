@@ -4,12 +4,22 @@ import com.bobsdevattic.ipcamera.Camera
 import com.bobsdevattic.ipcamera.MotionSettings
 import com.bobsdevattic.ipcamera.ServerCamera
 import com.bobsdevattic.ipcamera.ServerEvent
+import com.bobsdevattic.ipcamera.ServerSighting
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** What all cameras share to make sense of pictures and sound. */
+class Senses(val eyes: Eyes, val ears: Ears, val closeups: Closeups) : AutoCloseable {
+    override fun close() {
+        eyes.close()
+        ears.close()
+        closeups.close()
+    }
+}
+
 /** Runs a [CameraWorker] for each camera, makes clips of what they detect and keeps the disk from filling up. */
-class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val eyes: Eyes, private val ears: Ears) : AutoCloseable {
+class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val senses: Senses) : AutoCloseable {
     private class Pending(val event: ServerEvent, val from: Long, val to: Long)
 
     private val workers = LinkedHashMap<String, CameraWorker>()
@@ -31,6 +41,7 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
     fun start() {
         ffmpeg.endLeftovers()
         openLibrary()
+        useModels()
         sync()
         housekeeping.scheduleWithFixedDelay({ quietly("clips") { makeClips() } }, 5, 5, TimeUnit.SECONDS)
         housekeeping.scheduleWithFixedDelay({ quietly("cleaning up") { prune() } }, 10, 30, TimeUnit.SECONDS)
@@ -58,13 +69,44 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
     fun sync() {
         val shelf = library
         val wanted = if (shelf == null) emptyMap() else config.cameras.associateBy { it.id }
-        val stopped = workers.filter { (id, worker) -> wanted[id] != worker.camera }
+        val stopped = workers.filter { (id, worker) -> wanted[id] != worker.source || config.detection.of(id) != worker.look }
         workers.keys.removeAll(stopped.keys)
         stopped.values.toList().parallelStream().forEach { it.close() }
         if (shelf == null) return
         for ((id, camera) in wanted) {
-            if (id !in workers) workers[id] = CameraWorker(camera, ffmpeg, eyes, ears, shelf, ::onDetected)
+            if (id !in workers) workers[id] = CameraWorker(camera, config.detection.of(id), ffmpeg, senses, shelf, news)
         }
+    }
+
+    private fun useModels() = try {
+        senses.eyes.use(config.detection.objects)
+        senses.ears.use(config.detection.sounds)
+        modelProblem = null
+    } catch (e: Exception) {
+        // The ones in use go on.
+        modelProblem = e.message ?: "The model could not be loaded."
+        log("loading a model failed", e)
+    }
+
+    /** Why the chosen models are not in use. */
+    @Volatile
+    var modelProblem: String? = null
+        private set
+
+    /** How long the objects in one picture take, in milliseconds, or 0. */
+    val pictureMs: Float get() = senses.eyes.pace
+
+    @Synchronized
+    fun changeDetection(new: DetectionSettings) {
+        val old = config.detection
+        config.changeDetection(new)
+        if (new.sounds != old.sounds) {
+            // They cut the sound to the length that the model wants.
+            workers.values.toList().parallelStream().forEach { it.close() }
+            workers.clear()
+        }
+        if (new.objects != old.objects || new.sounds != old.sounds || modelProblem != null) useModels()
+        sync()
     }
 
     fun changeStorage(new: StorageSettings) {
@@ -87,16 +129,40 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
         workers[camera.id]?.state ?: ServerCamera(camera.id, camera.name, "not recording", recording = false, detecting = false)
     }
 
-    private fun onDetected(camera: Camera, names: List<String>, message: String, picture: Picture) {
-        val shelf = library ?: return
+    private val news = object : CameraNews {
+        override fun onDetected(camera: Camera, names: List<String>, message: String, picture: Picture) =
+            keep(camera, names, message, picture)
+
+        override fun onFollowed(eventId: Long, seconds: Int, path: String) {
+            library?.changeEvent(eventId) {
+                val paths = listOf(it.path, path).filter(String::isNotEmpty)
+                it.copy(seconds = maxOf(it.seconds, seconds), path = paths.joinToString(";"))
+            }
+        }
+
+        override fun onCloseup(camera: Camera, closeup: Closeup) {
+            val shelf = library ?: return
+            shelf.sightings.add(closeup.picture) { id ->
+                ServerSighting(id, closeup.kind, camera.id, camera.name, System.currentTimeMillis(), closeup.text, closeup.eventId ?: 0)
+            }
+            log("${camera.name}: kept a ${closeup.kind}")
+            if (closeup.text.isEmpty() || closeup.eventId == null) return
+            shelf.changeEvent(closeup.eventId) { it.copy(message = "${it.message}, plate ${closeup.text}") }
+        }
+    }
+
+    /** Returns the new event's number, or null if it is too early for another one. */
+    private fun keep(camera: Camera, names: List<String>, message: String, picture: Picture): Long? {
+        val shelf = library ?: return null
         val now = System.currentTimeMillis()
         val event = synchronized(pending) {
-            val alert = pace.take(camera, names == listOf(MotionSettings.LABEL), now) ?: return
+            val alert = pace.take(camera, names == listOf(MotionSettings.LABEL), now) ?: return null
             shelf.addEvent(picture.jpeg(camera)) { id ->
                 ServerEvent(id, camera.id, camera.name, now, names.take(3).joinToString(), message, alert)
             }.also { pending.add(Pending(it, now - camera.record.before * 1_000L, now + camera.record.length * 1_000L)) }
         }
         log("${camera.name}: ${event.message}")
+        return event.id
     }
 
     /** Cuts the clips whose recordings are complete. */
@@ -126,6 +192,7 @@ class Engine(private val config: Config, private val ffmpeg: Ffmpeg, private val
         val shelf = library ?: return
         val stale = if (config.storage.always) 0 else System.currentTimeMillis() - KEPT_FOR_CLIPS_MS
         shelf.prune(config.storage.limitGb * GIGABYTE, MIN_FREE, stale)
+        shelf.sightings.deleteBefore(System.currentTimeMillis() - config.detection.keepDays * 86_400_000L)
     }
 
     override fun close() {

@@ -15,7 +15,7 @@ p { margin: 8px 0 } .soft { color: var(--soft); font-size: 14px }
 button { font: inherit; border: 0; border-radius: 20px; padding: 8px 20px; background: var(--accent); color: #381e72; cursor: pointer }
 button.plain { background: none; color: var(--accent); padding: 8px 12px }
 button:focus-visible, input:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
-input[type=text], input[type=number] { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
+input[type=text], input[type=number], input[type=search], select { font: inherit; background: none; color: inherit; border: 1px solid #8f8999; border-radius: 4px; padding: 8px 12px }
 .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line) }
 .row > :first-child { flex: 1; min-width: 200px }
 .good { color: var(--good) } .bad { color: var(--bad) }
@@ -25,6 +25,13 @@ input[type=text], input[type=number] { font: inherit; background: none; color: i
 #clips img { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #000; border-radius: 8px; display: block }
 dialog { background: #211f26; color: inherit; border: 0; border-radius: 12px; padding: 16px; max-width: 92vw }
 dialog::backdrop { background: #000a }
+select { background: #211f26 } select:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px }
+summary { cursor: pointer; padding: 10px 0 } details { border-bottom: 1px solid var(--line) } details .inside { display: grid; gap: 12px; padding: 4px 0 20px 18px }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px 20px; flex-wrap: wrap } legend { padding: 0 0 6px }
+.small { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px } .small button { all: unset; cursor: pointer; display: block } .small button:focus-visible { outline: 2px solid #fff }
+.small img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #000; border-radius: 8px; display: block } #plates img { aspect-ratio: 2 }
+.plate { font: 600 18px Consolas, monospace }
+.photo { position: relative } .photo svg { position: absolute; inset: 0; width: 100%; height: 100% }
 dialog video, dialog img { max-width: 100%; max-height: 75vh; display: block }
 label { display: flex; gap: 8px; align-items: center }
 form { display: grid; gap: 12px; max-width: 560px }
@@ -52,6 +59,40 @@ form { display: grid; gap: 12px; max-width: 560px }
 <h2>Detections</h2>
 <div id="clips"></div>
 <p class="soft" id="none"></p>
+
+<div id="facesPart" hidden>
+<h2>Faces</h2>
+<div id="faces" class="small"></div>
+<p><button class="plain" id="deleteFaces">Delete all faces</button></p>
+</div>
+
+<div id="platesPart" hidden>
+<h2>License plates</h2>
+<p><input type="search" id="search" placeholder="Search a plate" aria-label="Search a plate" spellcheck="false"></p>
+<div id="plates" class="small"></div>
+<p class="soft" id="noPlates"></p>
+<p><button class="plain" id="deletePlates">Delete all plates</button></p>
+</div>
+
+<h2>Detection</h2>
+<form id="detection">
+  <label>Objects <select id="objects">
+    <option value="STANDARD">Standard, least work for the PC</option>
+    <option value="STRONG">Strong, finds smaller and partly hidden objects</option>
+    <option value="STRONGEST">Strongest, most accurate and most work</option>
+  </select></label>
+  <p class="soft" id="pace"></p>
+  <label>Sounds <select id="sounds">
+    <option value="STANDARD">Standard, listens to one second at a time</option>
+    <option value="STRONG">Strong, listens to two seconds and knows sounds better</option>
+  </select></label>
+  <p class="bad" id="modelProblem" role="alert"></p>
+  <div id="looks"></div>
+  <label>Delete faces and plates after <input type="number" id="keepDays" min="1" max="3650" style="width:100px"> days</label>
+  <p class="soft">Faces and plates are only kept on this PC, and seen here and on connected phones. The server does not know whose
+  face it is. In some places you have to tell visitors about this, or may not record beyond your own property.</p>
+  <p><button>Save</button> <span id="detectionSaved" role="status"></span></p>
+</form>
 
 <h2>Storage</h2>
 <form id="storage">
@@ -87,7 +128,7 @@ function make(tag, text, name) {
 function row(...parts) { const div = make('div', '', 'row'); div.append(...parts); return div }
 const size = bytes => bytes < 1e9 ? Math.round(bytes / 1048576) + ' MB' : (bytes / 1073741824).toFixed(1) + ' GB'
 
-let filled = false, shown = ''
+let filled = false, shown = '', shownLooks = ''
 async function refresh() {
   try {
     const [state, setup, list] = await Promise.all([get('/state'), get('/setup'), get('/events?from=' + (Date.now() - 7 * 864e5)).catch(() => ({ events: [] }))])
@@ -108,10 +149,15 @@ async function refresh() {
     $('left').textContent = `Valid for another ${Math.ceil(setup.codeSeconds / 60)} min, for one phone.`
     $('pair').textContent = setup.code ? 'New code' : 'Connect a phone'
     $('used').textContent = `${size(state.usedBytes)} of ${size(state.limitBytes)} used`
+    showPace(setup.pictureMs, state.cameras.length)
+    $('modelProblem').textContent = setup.modelProblem && `The chosen model is not in use: ${setup.modelProblem}`
+    const looks = JSON.stringify(state.cameras.map(c => [c.id, c.name]))
+    if (looks !== shownLooks) { shownLooks = looks; fillDetection(setup.detection, state.cameras) }
     if (!filled) {
       $('folder').value = setup.folder; $('limit').value = setup.limitGb; $('always').checked = setup.always
       filled = true
     }
+    await showSightings()
     const events = list.events.slice(0, 60)
     const key = JSON.stringify(events)
     if (key !== shown) {
@@ -126,7 +172,7 @@ async function refresh() {
 function tile(event) {
   const button = make('button'), picture = make('img')
   picture.src = `/events/${event.id}/photo`; picture.alt = ''; picture.loading = 'lazy'
-  button.append(picture, make('div', event.message), make('div', `${event.camera}, ${new Date(event.time).toLocaleString()}`, 'soft'))
+  button.append(picture, make('div', event.message + (event.seconds ? `, ${event.seconds} s in view` : '')), make('div', `${event.camera}, ${new Date(event.time).toLocaleString()}`, 'soft'))
   button.onclick = () => {
     $('title').textContent = `${event.camera}: ${event.message}, ${new Date(event.time).toLocaleString()}`
     const media = make(event.clip ? 'video' : 'img')
@@ -136,9 +182,115 @@ function tile(event) {
       media.onerror = () => $('media').replaceChildren(make('p', 'This browser cannot play the camera’s video format (H.265). The app on your phone can, or install “HEVC Video Extensions” from the Microsoft Store.'))
     }
     $('media').replaceChildren(media)
+    if (event.path) $('media').append(way(event))
     $('viewer').showModal()
   }
   return button
+}
+/* The photo with a line where each object went. */
+function way(event) {
+  const box = make('div', '', 'photo'), photo = make('img'), space = 'http://www.w3.org/2000/svg'
+  photo.src = `/events/${event.id}/photo`; photo.alt = 'The way it went'
+  const drawing = document.createElementNS(space, 'svg')
+  drawing.setAttribute('viewBox', '0 0 100 100'); drawing.setAttribute('preserveAspectRatio', 'none')
+  for (const path of event.path.split(';')) {
+    const line = document.createElementNS(space, 'polyline')
+    for (const [key, value] of Object.entries({ points: path, fill: 'none', stroke: '#6de8a0', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' })) line.setAttribute(key, value)
+    drawing.append(line)
+  }
+  box.append(photo, drawing)
+  const holder = make('div'); holder.append(make('p', 'The way it went', 'soft'), box)
+  return holder
+}
+let shownFaces = '', shownPlates = ''
+async function showSightings() {
+  const [faces, plates] = await Promise.all([get('/sightings?kind=face'), get('/sightings?kind=plate&text=' + encodeURIComponent($('search').value))]).catch(() => [{ sightings: [] }, { sightings: [] }])
+  $('facesPart').hidden = !faces.sightings.length
+  $('platesPart').hidden = !plates.sightings.length && !$('search').value
+  $('noPlates').textContent = plates.sightings.length ? '' : 'No plate matches.'
+  if (JSON.stringify(faces) !== shownFaces) { shownFaces = JSON.stringify(faces); $('faces').replaceChildren(...faces.sightings.map(sighting)) }
+  if (JSON.stringify(plates) !== shownPlates) { shownPlates = JSON.stringify(plates); $('plates').replaceChildren(...plates.sightings.map(sighting)) }
+}
+function sighting(s) {
+  const when = `${s.camera}, ${new Date(s.time).toLocaleString()}`
+  const button = make('button'), picture = make('img')
+  picture.src = `/sightings/${s.id}/photo`; picture.alt = s.text ? '' : 'Face'; picture.loading = 'lazy'
+  button.append(picture)
+  if (s.text) button.append(make('div', s.text, 'plate'))
+  button.append(make('div', when, 'soft'))
+  button.onclick = () => {
+    $('title').textContent = s.text ? `${s.text}: ${when}` : when
+    const large = make('img'), remove = make('button', 'Delete', 'plain')
+    large.src = picture.src; large.alt = picture.alt
+    remove.onclick = () => send('DELETE', '/sightings/' + s.id).then(() => { $('viewer').close(); showSightings() })
+    $('media').replaceChildren(large, remove)
+    $('viewer').showModal()
+  }
+  return button
+}
+$('search').oninput = showSightings
+$('deleteFaces').onclick = () => confirm('Delete all saved faces?') && send('DELETE', '/sightings?kind=face').then(showSightings)
+$('deletePlates').onclick = () => confirm('Delete all saved plates?') && send('DELETE', '/sightings?kind=plate').then(showSightings)
+
+function showPace(ms, cameras) {
+  if (!ms) { $('pace').textContent = ''; return }
+  const each = Math.min(4, 1000 / ms / Math.max(1, cameras))
+  $('pace').textContent = `One picture now takes this PC ${ms} ms. ` + (each < 1.5
+    ? 'That may be too slow for this many cameras: something quick can be missed. Choose a lighter model.'
+    : `That is enough for about ${Math.round(each)} pictures per second from each camera.`)
+}
+const KINDS = { PEOPLE: 'People', VEHICLES: 'Vehicles', ANIMALS: 'Animals', BAGS: 'Bags' }
+function tick(text, name, on) {
+  const label = make('label'), box = make('input')
+  box.type = 'checkbox'; box.name = name; box.checked = on
+  label.append(box, text)
+  return label
+}
+function choice(text, name, options, value) {
+  const label = make('label', text + ' '), select = make('select')
+  select.name = name
+  for (const [key, words] of options) { const option = make('option', words); option.value = key; select.append(option) }
+  select.value = value
+  label.append(select)
+  return label
+}
+function fillDetection(detection, cameras) {
+  $('objects').value = detection.objects; $('sounds').value = detection.sounds; $('keepDays').value = detection.keepDays
+  $('looks').replaceChildren(...cameras.map(camera => {
+    const look = detection.cameras[camera.id] || { follow: true, sureness: 0, groups: [], sensitivity: '' }
+    const details = make('details'), inside = make('div', '', 'inside'), kinds = make('fieldset')
+    details.dataset.id = camera.id
+    kinds.append(make('legend', 'Look only for these. None means as set in the app.'),
+      ...Object.entries(KINDS).map(([key, words]) => tick(words, key, look.groups.includes(key))))
+    inside.append(
+      tick('Follow each object: one clip and alert per visitor, however long they stay', 'follow', look.follow),
+      tick('Save a picture of each visitor’s face', 'faces', look.faces),
+      tick('Read license plates', 'plates', look.plates),
+      make('p', 'Faces and plates need the camera’s large stream, which is more work for the PC. The camera has to be near enough: a plate should fill about a twentieth of the picture’s width.', 'soft'),
+      kinds,
+      choice('How sure to be of an object', 'sureness', [[0, 'as set in the app'], ...[30, 40, 50, 60, 70, 80].map(n => [n, `at least ${n} %`])], look.sureness),
+      choice('Sensitivity for sounds', 'sensitivity', [['', 'as set in the app'], ['LOW', 'low'], ['MEDIUM', 'medium'], ['HIGH', 'high']], look.sensitivity))
+    details.append(make('summary', camera.name), inside)
+    return details
+  }))
+  if (cameras.length) $('looks').prepend(make('p', 'Settings for each camera'))
+}
+$('detection').onsubmit = async event => {
+  event.preventDefault()
+  $('detectionSaved').textContent = 'Saving…'; $('detectionSaved').className = ''
+  const cameras = {}
+  for (const details of $('looks').querySelectorAll('details')) {
+    const field = name => details.querySelector(`[name=${name}]`)
+    cameras[details.dataset.id] = {
+      follow: field('follow').checked, faces: field('faces').checked, plates: field('plates').checked,
+      groups: Object.keys(KINDS).filter(key => field(key).checked), sureness: Number(field('sureness').value), sensitivity: field('sensitivity').value,
+    }
+  }
+  try {
+    await send('PUT', '/detection', { objects: $('objects').value, sounds: $('sounds').value, keepDays: Number($('keepDays').value), cameras })
+    $('detectionSaved').textContent = 'Saved'
+  } catch (e) { $('detectionSaved').textContent = e.message; $('detectionSaved').className = 'bad' }
+  refresh()
 }
 $('close').onclick = () => $('viewer').close()
 $('viewer').onclose = () => $('media').replaceChildren()

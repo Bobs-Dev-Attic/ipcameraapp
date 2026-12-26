@@ -33,6 +33,8 @@ class Config(private val file: File, private val defaultFolder: File) {
         private set
     var storage = StorageSettings(defaultFolder.path, sensibleLimit(defaultFolder))
         private set
+    var detection = DetectionSettings()
+        private set
 
     init {
         if (file.exists()) load(JSONObject(file.readText()))
@@ -47,6 +49,7 @@ class Config(private val file: File, private val defaultFolder: File) {
     @Synchronized
     fun removeCamera(id: String) {
         cameras = cameras.filterNot { it.id == id }
+        detection = detection.copy(cameras = detection.cameras - id)
         save()
     }
 
@@ -68,6 +71,12 @@ class Config(private val file: File, private val defaultFolder: File) {
         save()
     }
 
+    @Synchronized
+    fun changeDetection(new: DetectionSettings) {
+        detection = new
+        save()
+    }
+
     /** Half of what is free, but not without end. */
     private fun sensibleLimit(folder: File): Int {
         val free = generateSequence(folder.absoluteFile) { it.parentFile }.first { it.exists() }.usableSpace
@@ -84,6 +93,7 @@ class Config(private val file: File, private val defaultFolder: File) {
         phones = json.optJSONArray("phones").objects().map {
             Phone(it.getString("id"), it.getString("name"), it.getString("tokenHash"), it.getLong("added"))
         }
+        json.optJSONObject("detection")?.let { detection = DetectionSettings.from(it) }
         val saved = json.optJSONObject("storage") ?: return
         storage = StorageSettings(
             saved.optString("folder").ifBlank { defaultFolder.path },
@@ -107,6 +117,7 @@ class Config(private val file: File, private val defaultFolder: File) {
                 "storage",
                 JSONObject().put("folder", storage.folder).put("limitGb", storage.limitGb).put("always", storage.always),
             )
+            .put("detection", detection.toJson())
         file.replaceWith(json.toString(2))
     }
 }
