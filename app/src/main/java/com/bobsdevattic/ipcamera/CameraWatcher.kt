@@ -15,7 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Streams one camera without showing it, detects objects and sounds and records them. It reconnects after
+ * Streams one camera without showing it, detects objects, sounds and motion and records them. It reconnects after
  * failures until [stop]. Use it from the main thread.
  */
 @OptIn(UnstableApi::class)
@@ -55,8 +55,10 @@ class CameraWatcher(
     // Used only on the frames thread.
     private var detector: Detector? = null
     private var nextLook = 0L
-    private val motion = MotionGate(camera.zone)
+    private val motion = MotionGate(counts = camera.zone::isNear)
     private var movedAt = 0L
+    private val trigger = if (camera.motion.on) MotionTrigger(camera.motion, camera.zone) else null
+    private var nextMotionLook = 0L
 
     @Volatile
     private var detectionFailed = false
@@ -193,6 +195,18 @@ class CameraWatcher(
                 // There may be room for the next one.
             }
         }
+        if (trigger != null && now >= nextMotionLook) {
+            nextMotionLook = now + MotionSettings.INTERVAL_MS
+            try {
+                if (trigger.look(small(source)).triggered) {
+                    recorder.onMotion { pictureSize.let { bitmap(source, it.width, it.height) } }
+                }
+            } catch (e: Exception) {
+                fail(e)
+            } catch (_: OutOfMemoryError) {
+                // There may be room for the next one.
+            }
+        }
         if (!camera.detect || detectionFailed || now < nextLook) return
         nextLook = now + 1_000L / camera.detectRate.coerceAtMost(BACKGROUND_DETECT_RATE)
         try {
@@ -209,12 +223,17 @@ class CameraWatcher(
 
     /** Stays true for a few seconds after a movement, for what stops in view. */
     private fun moving(source: FrameReader, now: Long): Boolean {
+        if (motion.moved(small(source))) movedAt = now
+        return now - movedAt < MOTION_HOLD_MS
+    }
+
+    /** The picture as the camera sends it, small enough for [MotionGate]. */
+    private fun small(source: FrameReader): IntArray {
         val small = source.bitmap(MotionGate.WIDTH, MotionGate.HEIGHT, flipHorizontal = false, flipVertical = false)
         val pixels = IntArray(MotionGate.WIDTH * MotionGate.HEIGHT)
         small.getPixels(pixels, 0, MotionGate.WIDTH, 0, 0, MotionGate.WIDTH, MotionGate.HEIGHT)
         small.recycle()
-        if (motion.moved(pixels)) movedAt = now
-        return now - movedAt < MOTION_HOLD_MS
+        return pixels
     }
 
     private fun fail(e: Exception) {

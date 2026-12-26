@@ -56,6 +56,7 @@ fun CameraListScreen(
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
     onListen: (Camera, Boolean) -> Unit,
+    onMotion: (Camera, Boolean) -> Unit,
     onAlert: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
     onReorder: (List<Camera>) -> Unit,
@@ -67,7 +68,7 @@ fun CameraListScreen(
     var quietHours by remember { mutableStateOf(false) }
     if (quietHours) QuietHoursDialog(cameras) { quietHours = false }
     val hasCrash = remember { CrashReports.last(context) != null }
-    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onAlert, onBackground)
+    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onMotion, onAlert, onBackground)
 
     // Only runs on this screen, so an install never interrupts a live view.
     LaunchedEffect(Unit) { updater.checkOnLaunch() }

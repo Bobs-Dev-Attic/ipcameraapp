@@ -178,7 +178,7 @@ fun CameraVideo(
     var recorderStatus by remember { mutableStateOf(RecorderStatus()) }
     // Background recording also covers the time the app is open, unless it is in trouble.
     val watched = Watch.covers(camera)
-    val recording = (detect || camera.sounds.active) && (camera.record.mode != RecordMode.OFF || camera.alerts.on) && !watched
+    val recording = (detect || camera.sounds.active || camera.motion.on) && (camera.record.mode != RecordMode.OFF || camera.alerts.on) && !watched
     val saving = if (watched) Watch.status[camera.id] ?: RecorderStatus() else recorderStatus
     // A clip is finished as soon as this is no longer visible, because the video stops then too.
     LifecycleStartEffect(recording, camera.id, camera.record, camera.alerts, camera.zone, camera.flipHorizontal, camera.flipVertical) {
@@ -242,6 +242,13 @@ fun CameraVideo(
         }
         SideEffect { capture.picture = ::picture }
     }
+    var motion by remember { mutableStateOf<MotionReading?>(null) }
+    if (camera.motion.on && !(preview && watched)) {
+        MotionLoop(camera, playerView, player) {
+            motion = it
+            if (it?.triggered == true) recorder?.onMotion(::picture)
+        }
+    }
     if (detect) {
         DetectionLoop(
             camera,
@@ -273,7 +280,7 @@ fun CameraVideo(
             )
             if (detect) detections?.let { DetectionBoxes(it) }
         }
-        if (detect || camera.sounds.active) {
+        if (detect || camera.sounds.active || camera.motion.on) {
             // A problem is always shown, even with the count hidden.
             val count = detections
                 ?.takeIf { camera.detectCount != CountPosition.HIDDEN }
@@ -281,6 +288,9 @@ fun CameraVideo(
             val summary = listOfNotNull(
                 "● REC".takeIf { saving.recording },
                 (detectionProblem ?: count).takeIf { detect },
+                // Helps to choose the settings.
+                motion?.takeIf { camera.motion.on && !preview }
+                    ?.let { "%.1f%% changed%s".format(it.share * 100, if (it.triggered) " ✓" else "") },
                 heard.firstOrNull()?.let { "heard ${it.group.word} ${(it.score * 100).roundToInt()}%" },
                 soundProblem ?: saving.note,
                 saving.problem,

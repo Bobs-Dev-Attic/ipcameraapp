@@ -111,6 +111,9 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
     fun listen(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.copy(sounds = it.sounds.copy(on = on)) else it })
 
+    fun motion(camera: Camera, on: Boolean) =
+        update(cameras.map { if (it.id == camera.id) it.copy(motion = it.motion.copy(on = on)) else it })
+
     fun alert(camera: Camera, on: Boolean) =
         update(cameras.map { if (it.id == camera.id) it.withAlerts(on) else it })
 
@@ -172,6 +175,7 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
             onListen = ::listen,
+            onMotion = ::motion,
             onAlert = ::alert,
             onBackground = ::background,
         )
@@ -229,6 +233,7 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
             onRecordings = { open(Screen.RECORDINGS, it) },
             onDetect = ::detect,
             onListen = ::listen,
+            onMotion = ::motion,
             onAlert = ::alert,
             onBackground = ::background,
             onReorder = ::update,

@@ -51,6 +51,7 @@ fun LiveViewScreen(
     onRecordings: (Camera) -> Unit,
     onDetect: (Camera, Boolean) -> Unit,
     onListen: (Camera, Boolean) -> Unit,
+    onMotion: (Camera, Boolean) -> Unit,
     onAlert: (Camera, Boolean) -> Unit,
     onBackground: (Camera, Boolean) -> Unit,
 ) {
@@ -58,7 +59,7 @@ fun LiveViewScreen(
     var muted by rememberSaveable { mutableStateOf(!camera.soundOn) }
 
     val capture = remember { LiveCapture() }
-    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onAlert, onBackground)
+    val actions = rememberCameraActions(onEdit, onRecordings, onDetect, onListen, onMotion, onAlert, onBackground)
 
     val controls = rememberPtzControls(camera, capture.hasPlayed)
     var showPad by rememberSaveable { mutableStateOf(false) }

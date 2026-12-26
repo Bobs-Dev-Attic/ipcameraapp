@@ -61,6 +61,7 @@ fun ZoneScreen(camera: Camera, onDone: (Zone) -> Unit, onCancel: () -> Unit) {
                         detectRate = camera.detectRate.coerceAtMost(2),
                         detectCount = CountPosition.HIDDEN,
                         sounds = SoundSettings(),
+                        motion = MotionSettings(),
                         record = RecordSettings(),
                         alerts = AlertSettings(),
                     ),
@@ -88,7 +89,7 @@ fun ZoneScreen(camera: Camera, onDone: (Zone) -> Unit, onCancel: () -> Unit) {
             Text(
                 "Objects in the red parts save nothing and send no alerts. What matters is where an object touches " +
                     "the ground: the bottom of its box. Boxes are green if an object is in the zone, and gray if not. " +
-                    "Sounds count wherever they come from.",
+                    "Motion detection leaves out the red parts too. Sounds count wherever they come from.",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (zone.isNothing) {

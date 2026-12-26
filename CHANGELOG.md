@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.28.0 - 2026-12-26
+
+- Motion detection: saves clips or photos and sends alerts when the picture changes, whatever it is that moves. It can be used with or without object detection, also with the app closed
+- Two sliders for how large and how strong a change must be. Full screen shows how much changes, to help choose
+- Changes of the whole picture, such as the switch to night vision, are left out unless wanted, and so is what lies outside the detection zone
+
 ## 0.27.0 - 2026-12-26
 
 - Detection zones: paint over the parts of a camera's picture to ignore, such as a street or sidewalk. Objects there save nothing and send no alerts
