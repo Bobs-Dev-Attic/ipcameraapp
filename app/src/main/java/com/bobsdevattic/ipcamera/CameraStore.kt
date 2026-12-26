@@ -40,6 +40,7 @@ class CameraStore(context: Context) {
                 detectCount = CountPosition.entries.find { it.name == json.optString("detectCount") }
                     ?: CountPosition.TOP_LEFT,
                 detectGroups = groups(json.optString("detectGroups")),
+                zone = Zone.parse(json.optString("zone")),
                 sounds = sounds(json.optJSONObject("sounds") ?: JSONObject()),
                 record = record(json.optJSONObject("record") ?: JSONObject()),
                 alerts = alerts(json.optJSONObject("alerts") ?: JSONObject()),
@@ -77,6 +78,7 @@ class CameraStore(context: Context) {
                     .put("detectRate", it.detectRate)
                     .put("detectCount", it.detectCount.name)
                     .put("detectGroups", names(it.detectGroups))
+                    .put("zone", it.zone.text())
                     .put(
                         "sounds",
                         JSONObject()
