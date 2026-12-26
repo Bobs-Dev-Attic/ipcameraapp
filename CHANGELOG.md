@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.31.0 - 2026-12-26
+
+- Windows server: detects sounds such as talking, barking, vehicles and alarms, with each camera's own sound settings and sensitivity. A sound makes a clip and an alert with a photo, like on the phone
+- Install the new `IPCameraServer-Setup.exe` over the old one. Phones stay connected and nothing has to be set up again
+
 ## 0.30.0 - 2026-12-26
 
 - New: a server for Windows 11 that records the cameras around the clock and does the detection in the phone's place. Install `IPCameraServer-Setup.exe` from the release, then connect the phone under **Windows server** in the menu

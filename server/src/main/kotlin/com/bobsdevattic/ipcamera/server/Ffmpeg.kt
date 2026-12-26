@@ -92,6 +92,18 @@ class Ffmpeg(private val folder: File) {
         onError,
     )
 
+    /**
+     * Decodes the sound of [url] to samples of 16 bits, [Ears.RATE] per second. With [alone] it asks the camera to leave
+     * out the video, which not every camera can do.
+     */
+    fun sound(url: String, alone: Boolean, onError: (String) -> Unit): Process = start(
+        "ffmpeg",
+        listOf("-hide_banner", "-loglevel", "error") + INPUT +
+            (if (alone) listOf("-allowed_media_types", "audio") else emptyList()) +
+            listOf("-i", url, "-vn", "-map", "0:a:0", "-ac", "1", "-ar", "${Ears.RATE}", "-f", "s16le", "pipe:1"),
+        onError,
+    )
+
     /** Cuts what lies between [from] and [to] out of recordings, without converting it. */
     fun cut(files: List<Pair<File, ServerSegment>>, from: Long, to: Long, target: File) {
         val list = File(target.path + ".txt")

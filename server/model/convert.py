@@ -3,6 +3,10 @@
     pip install tensorflow tf2onnx
     python -m tf2onnx.convert --tflite efficientdet_lite2_float16.tflite --output raw.onnx --opset 17
     python convert.py raw.onnx ../src/main/resources/efficientdet_lite2.onnx
+
+The sound model needs no changes after the conversion:
+
+    python -m tf2onnx.convert --tflite ../../app/src/main/assets/yamnet.tflite --output ../src/main/resources/yamnet.onnx --opset 17
 """
 import sys
 

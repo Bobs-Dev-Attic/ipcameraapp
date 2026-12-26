@@ -10,9 +10,10 @@ import java.util.UUID
 
 /**
  * A camera's answer to "what is at this path?".
- * [realm] is how the camera names itself when it asks for a login, and [codec] is the video format.
+ * [realm] is how the camera names itself when it asks for a login,, [codec] is the video format,
+ * and [sound] says whether there is sound too.
  */
-data class RtspAnswer(val status: Int, val realm: String?, val codec: String?)
+data class RtspAnswer(val status: Int, val realm: String?, val codec: String?, val sound: Boolean = false)
 
 /** Asks a camera about its streams without playing them. */
 class RtspClient(host: String, private val port: Int, private val username: String, private val password: String) {
@@ -32,7 +33,7 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
         } else {
             first
         }
-        RtspAnswer(last.status, realm, videoCodec(last.body))
+        RtspAnswer(last.status, realm, videoCodec(last.body), hasSound(last.body))
     }
 
     private class Response(val status: Int, val headers: List<Pair<String, String>>, val body: String) {
@@ -82,6 +83,8 @@ class RtspClient(host: String, private val port: Int, private val username: Stri
         fun parameter(header: String, name: String): String? =
             Regex("""\b$name=(?:"([^"]*)"|([^\s,]+))""", RegexOption.IGNORE_CASE).find(header)
                 ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
+
+        fun hasSound(description: String): Boolean = description.lines().any { it.startsWith("m=audio") }
 
         /** Reads the video format, such as H265, from a stream description. */
         fun videoCodec(description: String): String? =

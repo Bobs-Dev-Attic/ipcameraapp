@@ -34,7 +34,7 @@ dependencies {
 }
 
 tasks.processResources {
-    from(rootProject.file("app/src/main/assets/labels.txt"))
+    from(rootProject.file("app/src/main/assets/labels.txt"), rootProject.file("app/src/main/assets/sound_labels.txt"))
     inputs.property("version", appVersion)
     filesMatching("version.txt") { expand("version" to appVersion) }
 }

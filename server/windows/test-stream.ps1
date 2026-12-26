@@ -1,4 +1,5 @@
-# Serves a made-up camera at rtsp://127.0.0.1:8654/test for LiveCheck: a white box that moves over a gray picture.
+# Serves a made-up camera at rtsp://127.0.0.1:8654/test for LiveCheck: a white box that moves over a gray picture,
+# and a car horn.
 param([string]$Folder)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Folder | Out-Null
@@ -10,4 +11,5 @@ Start-Process "$Folder\mediamtx.exe" "$Folder\test.yml" -RedirectStandardOutput 
 Start-Sleep 3
 $ffmpeg = "$PSScriptRoot\..\build\ffmpeg\ffmpeg.exe"
 $picture = 'color=gray:s=640x360:r=10[back];color=white:s=120x160:r=10[box];[back][box]overlay=x=''if(lt(mod(t,20),10),-200,-200+90*(mod(t,20)-10))'':y=120'
-Start-Process $ffmpeg ('-nostdin -loglevel error -re -f lavfi -i "{0}" -f lavfi -i sine=r=8000 -c:v libopenh264 -b:v 1M -g 20 -c:a pcm_mulaw -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8654/test' -f $picture) -RedirectStandardError "$Folder\ffmpeg.log"
+$horn = 'aevalsrc=0.3*(2*mod(420*t\,1)+2*mod(500*t\,1)-2)*lt(mod(t\,20)\,4):s=8000'
+Start-Process $ffmpeg ('-nostdin -loglevel error -re -f lavfi -i "{0}" -f lavfi -i "{1}" -c:v libopenh264 -b:v 1M -g 20 -c:a pcm_mulaw -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8654/test' -f $picture, $horn) -RedirectStandardError "$Folder\ffmpeg.log"
