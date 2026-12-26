@@ -12,7 +12,7 @@ function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed ($LASTEXI
 & "$env:JAVA_HOME\bin\jlink" --add-modules java.base,java.desktop,java.logging,jdk.crypto.ec,jdk.httpserver,jdk.unsupported `
     --strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$out\runtime"
 Check 'jlink'
-foreach ($part in 'program', 'native', 'ffmpeg') { Copy-Item -Recurse "$built\$part" "$out\$part" }
+foreach ($part in 'program', 'native', 'models', 'ffmpeg') { Copy-Item -Recurse "$built\$part" "$out\$part" }
 
 # The detection library needs these from Microsoft, and not every PC has them.
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

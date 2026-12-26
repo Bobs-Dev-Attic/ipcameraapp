@@ -1,9 +1,12 @@
 package com.bobsdevattic.ipcamera.server
 
 import com.bobsdevattic.ipcamera.Camera
+import com.bobsdevattic.ipcamera.Detected
+import com.bobsdevattic.ipcamera.Found
 import com.bobsdevattic.ipcamera.Judge
 import com.bobsdevattic.ipcamera.MotionSettings
 import com.bobsdevattic.ipcamera.MotionTrigger
+import com.bobsdevattic.ipcamera.ObjectGroup
 import com.bobsdevattic.ipcamera.ServerCamera
 import com.bobsdevattic.ipcamera.SoundWindow
 import com.bobsdevattic.ipcamera.StreamType
@@ -15,15 +18,29 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
+/** Where a camera's detections go. */
+interface CameraNews {
+    /** Returns the number of the event it made, or null if it is too early for another one. */
+    fun onDetected(camera: Camera, names: List<String>, message: String, picture: Picture): Long?
+
+    /** What caused an event is gone. */
+    fun onFollowed(eventId: Long, seconds: Int, path: String)
+
+    fun onCloseup(camera: Camera, closeup: Closeup)
+}
+
 /** Records one camera, looks at its pictures and listens to its sound, until [close]. It reconnects after failures. */
 class CameraWorker(
-    val camera: Camera,
+    /** The settings from the app. */
+    val source: Camera,
+    val look: CameraLook,
     private val ffmpeg: Ffmpeg,
-    private val eyes: Eyes,
-    private val ears: Ears,
+    private val senses: Senses,
     private val library: Library,
-    private val onDetected: (Camera, names: List<String>, message: String, Picture) -> Unit,
+    private val news: CameraNews,
 ) : AutoCloseable {
+    private val camera = look.applyTo(source)
+
     @Volatile
     private var closed = false
 
@@ -46,7 +63,7 @@ class CameraWorker(
 
     /** Whether to ask for the sound without the video. */
     private var soundAlone = true
-    private val watches = camera.detect || camera.motion.on
+    private val watches = camera.detect || camera.motion.on || look.closeUp
     private val listens = camera.sounds.active
     private val processes = AtomicReference<List<Process>>(emptyList())
     private val threads = listOfNotNull(
@@ -162,12 +179,17 @@ class CameraWorker(
     }
 
     private fun watch(first: Int): Int {
-        // The light stream has all the detail the model can use. Not every camera has one.
-        val kinds = if (camera.customPath.isBlank()) StreamType.entries.reversed() else listOf(StreamType.MAIN)
+        // The light stream has all the detail that finding objects takes, but faces and plates need more. Not every
+        // camera has both.
+        val kinds = when {
+            camera.customPath.isNotBlank() -> listOf(StreamType.MAIN)
+            look.closeUp -> listOf(StreamType.MAIN, StreamType.SUB)
+            else -> listOf(StreamType.SUB, StreamType.MAIN)
+        }
         val count = camera.spellings.size
         val stream = open(kinds[(first / count) % kinds.size], first)
         val (width, height) = ffmpeg.size(stream.url) ?: throw IOException("no video")
-        val shownWidth = minOf(width, MOST_WIDTH) / 2 * 2
+        val shownWidth = minOf(width, if (look.closeUp) CLOSE_UP_WIDTH else MOST_WIDTH) / 2 * 2
         val shownHeight = (height * shownWidth / width) / 2 * 2
         val process = ffmpeg.pictures(stream.url, shownWidth, shownHeight, if (watches) RATE else 1, ::noteError)
         val latest = AtomicReference<Picture?>()
@@ -182,7 +204,7 @@ class CameraWorker(
                 }
             }
         }
-        val judge = Judge(camera)
+        val watcher = Watcher()
         val motion = if (camera.motion.on) MotionTrigger(camera.motion, camera.zone) else null
         val pause = 1_000L / camera.detectRate.coerceIn(1, RATE) - SLACK_MS
         var nextLook = 0L
@@ -202,16 +224,67 @@ class CameraWorker(
                 val now = seenAt / 1_000_000
                 if (motion != null && now >= nextMotion) {
                     nextMotion = now + MotionSettings.INTERVAL_MS - SLACK_MS
-                    if (motion.look(picture.small()).triggered) onDetected(camera, listOf(MotionSettings.LABEL), MotionSettings.LABEL, picture)
+                    if (motion.look(picture.small()).triggered) news.onDetected(camera, listOf(MotionSettings.LABEL), MotionSettings.LABEL, picture)
                 }
-                if (camera.detect && now >= nextLook) {
+                if ((camera.detect || look.closeUp) && now >= nextLook) {
                     nextLook = now + pause
-                    val names = judge.counting(eyes.look(picture, camera), now)
-                    if (names.isNotEmpty()) onDetected(camera, names, judge.describe(names), picture)
+                    watcher.look(picture, now)
                 }
             }
         }
+        watcher.end()
         return stream.spelling
+    }
+
+    /** Looks for objects, follows them and decides which make an event. */
+    private inner class Watcher {
+        private val judge = Judge(camera)
+        private val tracker = Tracker()
+        private val portraits = if (look.closeUp) Portraits(camera, look, senses.closeups) { news.onCloseup(camera, it) } else null
+
+        /** Close-ups need people and vehicles, even if those are not to make events. */
+        private val sought = if (!look.closeUp || camera.detectGroups.isEmpty()) {
+            camera
+        } else {
+            val extra = listOfNotNull(ObjectGroup.PEOPLE.takeIf { look.faces }, ObjectGroup.VEHICLES.takeIf { look.plates })
+            camera.copy(detectGroups = camera.detectGroups + extra)
+        }
+        private val names = camera.detectGroups.flatMap { it.names }.toSet()
+        private var lastNow = 0L
+
+        fun look(picture: Picture, now: Long) {
+            lastNow = now
+            val all = senses.eyes.look(picture, sought)
+            val step = tracker.update(all.counting + all.outside, now)
+            step.ended.forEach(::ended)
+            if (camera.detect) report(picture, Found(all.counting.filter(::wanted), all.outside.filter(::wanted)), step, now)
+            portraits?.look(picture, all.counting.mapNotNull { step.seen[it] }, now)
+        }
+
+        private fun wanted(seen: Detected) = names.isEmpty() || seen.name in names
+
+        private fun report(picture: Picture, found: Found, step: Tracker.Step, now: Long) {
+            val counting = judge.objects(found, now)
+            val new = if (look.follow && camera.wires.isEmpty()) {
+                // One that is seen only once was probably a mistake.
+                counting.filter { seen -> step.seen[seen].let { it != null && it.eventId == null && it.hits > 1 } }
+            } else {
+                counting
+            }
+            if (new.isEmpty()) return
+            val called = new.map { it.name }.distinct()
+            // If it is too early for another event, this is tried again while the object is there.
+            val id = news.onDetected(camera, called, judge.describe(called), picture) ?: return
+            // The others in the picture are in the same clip.
+            counting.filter { it.name in called }.mapNotNull { step.seen[it] }.filter { it.eventId == null }.forEach { it.eventId = id }
+        }
+
+        private fun ended(track: Track) {
+            portraits?.ended(track, lastNow)
+            track.eventId?.let { news.onFollowed(it, ((track.lastAt - track.firstAt) / 1_000).toInt(), track.pathText()) }
+        }
+
+        fun end() = tracker.end().forEach(::ended)
     }
 
     private fun listen(first: Int): Int {
@@ -230,9 +303,9 @@ class CameraWorker(
         val aliveAt = AtomicLong(System.nanoTime())
         var any = false
         val reader = thread(name = "sound", isDaemon = true) {
-            val window = SoundWindow(Ears.SIZE, Ears.RATE) { samples ->
-                val sounds = ears.listen(samples, camera.sounds).map { it.group.word }
-                if (sounds.isNotEmpty() && !closed) onDetected(camera, sounds, "heard ${sounds.joinToString()}", photo())
+            val window = SoundWindow(senses.ears.size, Ears.RATE) { samples ->
+                val sounds = senses.ears.listen(samples, camera.sounds).map { it.group.word }
+                if (sounds.isNotEmpty() && !closed) news.onDetected(camera, sounds, "heard ${sounds.joinToString()}", photo())
             }
             try {
                 val input = DataInputStream(process.inputStream)
@@ -297,6 +370,7 @@ class CameraWorker(
         /** Pictures never come exactly on time. */
         private const val SLACK_MS = 100L
         private const val MOST_WIDTH = 960
+        private const val CLOSE_UP_WIDTH = 2560
         private const val SILENCE_NS = 40_000_000_000L
         private const val FRESH_NS = 10_000_000_000L
     }

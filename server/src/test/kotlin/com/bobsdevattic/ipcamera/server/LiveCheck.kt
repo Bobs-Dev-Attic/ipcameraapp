@@ -25,10 +25,14 @@ import javax.imageio.ImageIO
 class LiveCheck {
     private val stream = System.getenv("IPCAMERA_LIVE")
 
-    private fun page(method: String, path: String): String {
+    private fun page(method: String, path: String, body: String? = null): String {
         val connection = URI("http://localhost:${Web.PAGE_PORT}$path").toURL().openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.setRequestProperty("X-IP-Camera", "1")
+        if (body != null) {
+            connection.doOutput = true
+            connection.outputStream.use { it.write(body.toByteArray()) }
+        }
         return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
@@ -67,6 +71,10 @@ class LiveCheck {
         assumeTrue(stream != null)
         val camera = camera("live-sound").copy(detect = false, sounds = SoundSettings(true, mapOf(SoundGroup.HORNS to Sensitivity.MEDIUM)))
         val client = pair()
+        // Also shows that the stronger models came with the installer.
+        val strong = DetectionSettings(ObjectModel.STRONGEST, SoundModel.STRONG, cameras = mapOf(camera.id to CameraLook(faces = true, plates = true)))
+        page("PUT", "/detection", strong.toJson().toString())
+        assertEquals("", JSONObject(page("GET", "/setup")).getString("modelProblem"))
         val start = System.currentTimeMillis()
         client.put(camera)
         waitFor("listening", 60) { client.state().cameras.find { it.id == camera.id && it.recording && it.detecting } }
@@ -78,6 +86,7 @@ class LiveCheck {
         val photo = ImageIO.read(client.photo(event.id).inputStream())
         assertTrue(photo.getRGB(photo.width / 2, 5) and 0xFF > 60)
         client.removeCamera(camera.id)
+        page("PUT", "/detection", DetectionSettings().toJson().toString())
         client.unpair()
     }
 

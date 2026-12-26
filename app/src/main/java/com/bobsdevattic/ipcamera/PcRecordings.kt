@@ -141,7 +141,8 @@ fun PcRecordings(camera: Camera, day: LocalDate, onOpen: (ServerEvent) -> Unit, 
                         EventPhoto(client, event, Modifier.width(112.dp).aspectRatio(16f / 9f))
                         Column(Modifier.weight(1f).padding(8.dp)) {
                             Text(event.message.replaceFirstChar { it.uppercase() }, color = DetectColor)
-                            val state = if (event.clip) "" else ", photo only so far"
+                            val state = (if (event.seconds > 0) ", ${event.seconds} s in view" else "") +
+                                if (event.clip) "" else ", photo only so far"
                             Text(event.localTime.format(TIME) + state, style = MaterialTheme.typography.bodySmall)
                         }
                         IconAction(R.drawable.ic_delete, "Delete") { deleting = event }

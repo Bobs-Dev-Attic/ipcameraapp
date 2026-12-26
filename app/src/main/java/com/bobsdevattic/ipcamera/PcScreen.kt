@@ -48,6 +48,12 @@ private const val DOWNLOADS = "https://github.com/Bobs-Dev-Attic/ipcameraapp/rel
 /** Connects this phone with the server on a Windows PC, and says which cameras the PC records. */
 @Composable
 fun PcScreen(cameras: List<Camera>, onChange: (Camera) -> Unit, onBack: () -> Unit) {
+    var sightings by rememberSaveable { mutableStateOf(false) }
+    val client = Pc.client
+    if (sightings && client != null) {
+        SightingsScreen(client) { sightings = false }
+        return
+    }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -56,8 +62,7 @@ fun PcScreen(cameras: List<Camera>, onChange: (Camera) -> Unit, onBack: () -> Un
             IconAction(R.drawable.ic_arrow_back, "Back", onClick = onBack)
             Text("Windows server", style = MaterialTheme.typography.headlineMedium)
         }
-        val client = Pc.client
-        if (client == null) PairForm() else Connected(client, cameras, onChange)
+        if (client == null) PairForm() else Connected(client, cameras, onChange) { sightings = true }
     }
 }
 
@@ -143,7 +148,7 @@ private fun PairForm() {
 }
 
 @Composable
-private fun Connected(client: ServerClient, cameras: List<Camera>, onChange: (Camera) -> Unit) {
+private fun Connected(client: ServerClient, cameras: List<Camera>, onChange: (Camera) -> Unit, onSightings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember(client) { mutableStateOf<ServerState?>(null) }
@@ -236,6 +241,14 @@ private fun Connected(client: ServerClient, cameras: List<Camera>, onChange: (Ca
             "alerts for these cameras. If you take a camera back, turn closed-app detection on again in its menu.",
         style = MaterialTheme.typography.bodySmall,
     )
+
+    Text("Faces and license plates", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "The PC can keep a picture of each visitor's face and read license plates. Switch it on for each camera on the PC's " +
+            "page, under Detection. Stronger models for objects and sounds are there too.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TextButton(onClick = onSightings) { IconLabel(R.drawable.ic_photo_library, "Show faces and plates") }
 
     Text("Alerts", style = MaterialTheme.typography.titleMedium)
     Toggle("Also with the app closed", Pc.alerts) { Pc.receiveAlerts(it) }

@@ -147,6 +147,10 @@ class Web(private val config: Config, private val engine: Engine, private val id
                 desk.open()
                 exchange.done()
             }
+            "PUT /detection" -> {
+                engine.changeDetection(DetectionSettings.from(JSONObject(exchange.text())))
+                exchange.done()
+            }
             "PUT /storage" -> {
                 val json = JSONObject(exchange.text())
                 val new = StorageSettings(json.getString("folder").trim(), json.getInt("limitGb"), json.getBoolean("always"))
@@ -179,6 +183,9 @@ class Web(private val config: Config, private val engine: Engine, private val id
         .put("folder", config.storage.folder)
         .put("limitGb", config.storage.limitGb)
         .put("always", config.storage.always)
+        .put("detection", config.detection.toJson())
+        .put("pictureMs", Math.round(engine.pictureMs))
+        .put("modelProblem", engine.modelProblem ?: "")
 
     /** What phones and the page can both do. */
     private fun common(exchange: HttpExchange) {
@@ -203,6 +210,7 @@ class Web(private val config: Config, private val engine: Engine, private val id
                 exchange.done()
             }
             "events" -> events(exchange, method, parts.drop(1), query)
+            "sightings" -> sightings(exchange, method, parts.drop(1), query)
             "recordings" -> {
                 val shelf = library()
                 val id = parts.getOrNull(1)?.takeIf(::isId) ?: throw Refused(404, "No such camera.")
@@ -246,6 +254,22 @@ class Web(private val config: Config, private val engine: Engine, private val id
         exchange.send(JSONObject().put("last", last).put("events", JSONArray(list.map { it.toJson() })))
     }
 
+    /** Faces and plates. */
+    private fun sightings(exchange: HttpExchange, method: String, parts: List<String>, query: Map<String, String>) {
+        val all = library().sightings
+        val id = parts.getOrNull(0)?.let { it.toLongOrNull() ?: throw Refused(404, "Not found.") }
+        when {
+            id != null && method == "DELETE" -> all.delete(id)
+            id != null -> return exchange.sendFile(all.photo(id), "image/jpeg")
+            method == "DELETE" -> all.deleteAll(query["kind"] ?: throw Refused(400, "kind is missing."))
+            else -> {
+                val list = all.find(query["kind"], query["text"].orEmpty(), MOST_SIGHTINGS)
+                return exchange.send(JSONObject().put("sightings", JSONArray(list.map { it.toJson() })))
+            }
+        }
+        exchange.done()
+    }
+
     private fun library() = engine.library ?: throw Refused(503, engine.problem ?: "The storage is not ready.")
 
     private fun state() = JSONObject()
@@ -281,6 +305,7 @@ class Web(private val config: Config, private val engine: Engine, private val id
     companion object {
         const val PAGE_PORT = 8780
         private const val MOST_WAIT_SECONDS = 15 * 60L
+        private const val MOST_SIGHTINGS = 200
         private const val MOST_REQUEST = 200_000
 
         /** Camera numbers become folder names. */

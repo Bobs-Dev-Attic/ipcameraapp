@@ -1,3 +1,6 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     application
@@ -70,9 +73,58 @@ val unpackDetection by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("native"))
 }
 
+/** The large models, from where their authors publish them. They are checked, so nobody can put in others. */
+val models by tasks.registering {
+    val folder = layout.buildDirectory.dir("models")
+    val yolox = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0"
+    val plates = "https://github.com/ankandrew"
+    val files = listOf(
+        Triple("yolox_s.onnx", "$yolox/yolox_s.onnx", "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"),
+        Triple("yolox_m.onnx", "$yolox/yolox_m.onnx", "21ff6cfdeb53b013bac2249599e55f00bff3cfdfdab37ed7a4620818c1d15b3f"),
+        Triple(
+            "plates.onnx",
+            "$plates/open-image-models/releases/download/assets/yolo-v9-t-384-license-plates-end2end.onnx",
+            "888397b96d761c89db40bc9c305838e8652660f5e282c2cadebbe8d2951a77a8",
+        ),
+        Triple(
+            "plate_text.onnx",
+            "$plates/cnn-ocr-lp/releases/download/arg-plates/cct_s_v1_global.onnx",
+            "5c95b3231fff415b05cb48a3a39fab7c009364c2ee441bef092e0162ab75ea74",
+        ),
+        Triple(
+            "zipformer.onnx",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/" +
+                "sherpa-onnx-zipformer-small-audio-tagging-2024-04-15.tar.bz2",
+            "69304b8a1b96bbe6b7d16c24079f0732c65faf3568a14cb82a8238c709afe76c",
+        ),
+    )
+    inputs.property("files", files.map { it.toList() })
+    outputs.dir(folder)
+    doLast {
+        for ((name, address, expected) in files) {
+            val file = folder.get().file(name).asFile
+            fun hash() = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+            if (file.exists() && hash() == expected) continue
+            val download = File(temporaryDir, name)
+            URI(address).toURL().openStream().use { input -> download.outputStream().use { input.copyTo(it) } }
+            if (address.endsWith(".bz2")) {
+                val inside = tarTree(resources.bzip2(download)).matching { include("**/model.int8.onnx") }.singleFile
+                inside.copyTo(file, overwrite = true)
+            } else {
+                download.copyTo(file, overwrite = true)
+            }
+            download.delete()
+            if (hash() != expected) {
+                file.delete()
+                throw GradleException("$name is not the expected file")
+            }
+        }
+    }
+}
+
 /** Everything that the installer's Java program consists of, in one folder. */
 val program by tasks.registering(Sync::class) {
-    dependsOn(unpackDetection)
+    dependsOn(unpackDetection, models)
     from(tasks.jar, slimDetection)
     from(configurations.runtimeClasspath) { exclude("onnxruntime*") }
     into(layout.buildDirectory.dir("program"))
@@ -81,14 +133,16 @@ val program by tasks.registering(Sync::class) {
 tasks.jar { archiveFileName.set("ipcameraserver.jar") }
 
 tasks.named<JavaExec>("run") {
-    dependsOn(unpackFfmpeg)
+    dependsOn(unpackFfmpeg, models)
     systemProperty("ipcamera.ffmpeg", layout.buildDirectory.dir("ffmpeg").get().asFile.path)
+    systemProperty("ipcamera.models", layout.buildDirectory.dir("models").get().asFile.path)
 }
 
 tasks.test {
     testLogging { showStandardStreams = true }
     // Its answer is about a server outside of this build.
     if (System.getenv("IPCAMERA_LIVE") != null) outputs.upToDateWhen { false }
-    dependsOn(unpackFfmpeg)
+    dependsOn(unpackFfmpeg, models)
     systemProperty("ipcamera.ffmpeg", layout.buildDirectory.dir("ffmpeg").get().asFile.path)
+    systemProperty("ipcamera.models", layout.buildDirectory.dir("models").get().asFile.path)
 }
