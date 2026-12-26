@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -53,7 +54,7 @@ fun DetectionLoop(
     val context = LocalContext.current
     val zone by rememberUpdatedState(camera.zone)
     // Painting a zone must not load the model again and again.
-    LaunchedEffect(camera.copy(zone = Zone()), view, player) {
+    LaunchedEffect(camera.copy(zone = Zone(), wires = emptyList()), view, player) {
         onResult(null)
         if (view == null || player == null) return@LaunchedEffect
         var detector: Detector? = null
@@ -103,15 +104,16 @@ val DetectColor = Color(0xFF6EE7A0)
 /** Marks objects outside the camera's zone. */
 private val OutsideColor = Color(0xFFB0B0B0)
 
-/** Draws boxes over a picture that is centered in this canvas. */
+/** Draws boxes over a picture that is centered in this canvas, and the lines of [lined], if any. */
 @Composable
-fun DetectionBoxes(detections: Detections) {
+fun DetectionBoxes(detections: Detections, lined: Camera? = null) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(color = Color.Black, fontSize = 12.sp)
     Canvas(Modifier.fillMaxSize()) {
         val width = detections.picture.width.toFloat()
         val height = detections.picture.height.toFloat()
         val origin = Offset((size.width - width) / 2, (size.height - height) / 2)
+        if (lined != null) translate(origin.x, origin.y) { drawWires(lined, lined.wires, Size(width, height), measurer) }
         fun draw(it: Detected, color: Color) {
             val corner = origin + Offset(it.left * width, it.top * height)
             drawRect(

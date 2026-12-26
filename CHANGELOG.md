@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.29.0 - 2026-12-26
+
+- Trip wires: draw up to four lines across a camera's picture. Objects then save clips and send alerts only when they cross a line, both ways or just one way
+- Lines are drawn on the same page as the detection zone, and shown in full screen
+
 ## 0.28.0 - 2026-12-26
 
 - Motion detection: saves clips or photos and sends alerts when the picture changes, whatever it is that moves. It can be used with or without object detection, also with the app closed

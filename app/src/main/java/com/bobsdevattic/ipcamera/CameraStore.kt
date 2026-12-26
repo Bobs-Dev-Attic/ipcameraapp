@@ -41,6 +41,7 @@ class CameraStore(context: Context) {
                     ?: CountPosition.TOP_LEFT,
                 detectGroups = groups(json.optString("detectGroups")),
                 zone = Zone.parse(json.optString("zone")),
+                wires = json.optString("wires").split(';').mapNotNull(TripWire::parse),
                 sounds = sounds(json.optJSONObject("sounds") ?: JSONObject()),
                 motion = motion(json.optJSONObject("motion") ?: JSONObject()),
                 record = record(json.optJSONObject("record") ?: JSONObject()),
@@ -80,6 +81,7 @@ class CameraStore(context: Context) {
                     .put("detectCount", it.detectCount.name)
                     .put("detectGroups", names(it.detectGroups))
                     .put("zone", it.zone.text())
+                    .put("wires", it.wires.joinToString(";") { wire -> wire.text() })
                     .put(
                         "sounds",
                         JSONObject()

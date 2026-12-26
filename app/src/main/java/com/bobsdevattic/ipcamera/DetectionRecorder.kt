@@ -186,6 +186,7 @@ class DetectionRecorder(
     private val files = SavedFiles(context.applicationContext)
     private val wanted = settings.groups.flatMap { it.names }.toSet()
     private val stillObjects = StillObjects()
+    private val lineWatch = if (camera.wires.isEmpty()) null else LineWatch(camera)
     private val main = Handler(Looper.getMainLooper())
 
     /** Files are written here, so that a slow disk never holds up the video. */
@@ -222,9 +223,15 @@ class DetectionRecorder(
     fun onDetected(found: Found, picture: () -> Bitmap?) {
         // Also follows what is outside the zone, to know what moves when it comes in.
         val objects = found.counting + found.outside
-        val active = if (settings.ignoreStill) stillObjects.active(objects, SystemClock.elapsedRealtime()) else objects
-        val names = active.filter(camera::watches).map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
-        if (names.isNotEmpty()) react(names, picture, names.joinToString())
+        val now = SystemClock.elapsedRealtime()
+        val counting = when {
+            // What crosses a line moves, so there is no need to look for what stays still.
+            lineWatch != null -> lineWatch.crossed(objects, now)
+            settings.ignoreStill -> stillObjects.active(objects, now).filter(camera::watches)
+            else -> found.counting
+        }
+        val names = counting.map { it.name }.filter { wanted.isEmpty() || it in wanted }.distinct()
+        if (names.isNotEmpty()) react(names, picture, names.joinToString() + if (lineWatch != null) " crossed a line" else "")
     }
 
     /** Call when enough of the picture changed. */
