@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED, CRASH, ALERT }
+private enum class Screen { LIST, EDIT, LIVE, UPDATES, FIND, RECORDINGS, SAVED, CRASH, ALERT, PC }
 
 @Composable
 private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
@@ -79,6 +79,7 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
         cameras = newList
         store.save(newList)
         Watch.sync(context, newList)
+        Pc.sync(newList)
     }
 
     // Corrects a camera whose video turned out to be another brand's. The edit page holds its own copy, so wait for it.
@@ -123,16 +124,22 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
     // Also brings background recording back after it was stopped from its notification.
     LifecycleStartEffect(Unit) {
         Watch.sync(context, cameras)
+        Pc.sync(cameras)
+        PcAlertService.sync(context)
         onStopOrDispose { }
     }
 
     /** What an alert was about. */
     var alertFile by remember { mutableStateOf<SavedFile?>(null) }
+    var alertEvent by remember { mutableStateOf<ServerEvent?>(null) }
     if (alert != null) {
         LaunchedEffect(alert) {
             val camera = cameras.find { it.id == alert.cameraId }
             // While the clip is still being recorded there is none, and the live view shows the most.
-            val file = alert.time?.let { time ->
+            val event = alert.event?.let { id ->
+                withContext(Dispatchers.IO) { runCatching { Pc.client?.event(id) }.getOrNull() }?.takeIf { it.clip }
+            }
+            val file = alert.time?.takeIf { alert.event == null }?.let { time ->
                 withContext(Dispatchers.IO) {
                     SavedFiles(context.applicationContext).list()
                         .showing(alert.cameraId, time, camera?.record?.length ?: 0)
@@ -140,7 +147,8 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
             }
             open(Screen.LIST, null)
             alertFile = file
-            if (file != null) open(Screen.ALERT, camera) else if (camera != null) open(Screen.LIVE, camera)
+            alertEvent = event
+            if (file != null || event != null) open(Screen.ALERT, camera) else if (camera != null) open(Screen.LIVE, camera)
             onAlertShown()
         }
     }
@@ -191,6 +199,16 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
             SavedViewer(it, selected) { open(Screen.LIST, null) }
         }
 
+        screen == Screen.ALERT && alertEvent != null -> alertEvent?.let {
+            PcClipViewer(it, selected) { open(Screen.LIST, null) }
+        }
+
+        screen == Screen.PC -> PcScreen(
+            cameras = cameras,
+            onChange = { camera -> update(cameras.map { if (it.id == camera.id) camera else it }) },
+            onBack = { open(Screen.LIST, null) },
+        )
+
         screen == Screen.SAVED -> SavedScreen(
             cameras = cameras,
             onEdit = { open(Screen.EDIT, it) },
@@ -220,6 +238,7 @@ private fun App(alert: AlertTarget?, onAlertShown: () -> Unit) {
             updater = updater,
             onUpdates = { open(Screen.UPDATES, null) },
             onSaved = { open(Screen.SAVED, null) },
+            onPc = { open(Screen.PC, null) },
             onCrash = { open(Screen.CRASH, null) },
             cameras = cameras,
             onAdd = {

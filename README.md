@@ -21,6 +21,7 @@ Android app for watching IP cameras over the local network. The first supported 
 - Pan, tilt, zoom and saved positions for cameras with motors, by ONVIF or the Reolink and Dahua interfaces
 - Auto-detection of a camera's port, type and streams
 - Lorex, Dahua and Reolink cameras without choosing a type, and a custom RTSP path for other brands
+- A server for Windows 11 that records around the clock and detects in the phone's place
 - Updates itself from this repository's GitHub releases
 
 ## Camera setup
@@ -37,11 +38,37 @@ The app uses the Dahua-style URL that Lorex cameras are reported to use. This ha
 If the camera is plugged into the PoE ports of a Lorex recorder, it is on the recorder's private network.
 Enter the recorder's IP address and the camera's channel number instead.
 
+## Windows server
+
+A Windows 11 PC that is always on can record the cameras and do the detection, so that the phone only gets the alerts.
+
+1. On the PC, download `IPCameraServer-Setup.exe` from the
+   [latest release](https://github.com/Bobs-Dev-Attic/ipcameraapp/releases/latest) and run it. It is not signed, so
+   Windows says "Windows protected your PC": choose **More info**, then **Run anyway**.
+2. On the page that opens (`http://localhost:8780`), choose **Connect a phone**.
+3. In the app, open the menu, choose **Windows server** and enter the address and code from the page.
+4. Turn on the cameras that the PC should record.
+
+Good to know:
+
+- The PC must not sleep. Set *Settings > System > Power > Sleep* to **Never** while plugged in.
+- It runs as a Windows service, also when nobody is signed in. Everyone who uses the PC can open its page.
+- Phones connect over TLS on port 8790, which the installer opens to the local network (and Tailscale) only. Do not
+  forward this port in your router.
+- Settings, with the camera passwords, are in `C:\ProgramData\IPCameraServer`, readable by administrators only. By
+  default the recordings are there too. Uninstalling keeps them.
+- To update it, run the newer installer.
+
+It consists of `server/` (the program), `shared/` (what it has in common with the app) and `server/windows/` (the
+installer, which GitHub Actions builds, installs and tests on Windows). To run it on any system:
+
+    ./gradlew :server:run --args=/path/to/data
+
 ## Build
 
 Needs JDK 17 or newer and the Android SDK (platform 36).
 
-    ./gradlew testDebugUnitTest assembleDebug
+    ./gradlew testDebugUnitTest assembleDebug :server:test
 
 The APK is written to `app/build/outputs/apk/debug/`.
 

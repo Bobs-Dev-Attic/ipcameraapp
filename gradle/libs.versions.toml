@@ -21,8 +21,11 @@ media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 json = { module = "org.json:json", version = "20250517" }
 junit = { module = "junit:junit", version.ref = "junit" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version = "1.32.0" }
+ffmpeg = { module = "org.bytedeco:ffmpeg", version = "8.1.2-1.5.14" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

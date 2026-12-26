@@ -86,7 +86,7 @@ fun rememberCameraActions(
                 R.drawable.ic_smartphone,
                 if (camera.watched) "Turn closed-app detection off" else "Turn closed-app detection on",
                 if (camera.watched) DetectColor else null,
-            ) { background(camera, !camera.watched) },
+            ) { background(camera, !camera.watched) }.takeUnless { Pc.watches(camera.id) },
             MenuAction(R.drawable.ic_video_library, "Recordings") { onRecordings(camera) },
             MenuAction(R.drawable.ic_edit, "Edit camera") { onEdit(camera) },
         )

@@ -1,0 +1,84 @@
+package com.bobsdevattic.ipcamera.server
+
+import com.bobsdevattic.ipcamera.Camera
+import com.bobsdevattic.ipcamera.AlertSettings
+import com.bobsdevattic.ipcamera.MotionSettings
+import com.bobsdevattic.ipcamera.RecordSettings
+import com.bobsdevattic.ipcamera.ServerClient
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import javax.imageio.ImageIO
+
+/**
+ * Plays the phone against a server that is already running on this PC, with a stream that moves. It only runs when
+ * IPCAMERA_LIVE has the stream's address as host:port/path.
+ */
+class LiveCheck {
+    private val stream = System.getenv("IPCAMERA_LIVE")
+
+    private fun page(method: String, path: String): String {
+        val connection = URI("http://localhost:${Web.PAGE_PORT}$path").toURL().openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.setRequestProperty("X-IP-Camera", "1")
+        return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    private fun <T : Any> waitFor(what: String, seconds: Int, look: () -> T?): T {
+        val end = System.nanoTime() + seconds * 1_000_000_000L
+        while (System.nanoTime() < end) {
+            look()?.let { return it.also { println("$what after ${seconds - (end - System.nanoTime()) / 1_000_000_000} s") } }
+            Thread.sleep(1_000)
+        }
+        throw AssertionError("No $what. The server says: ${page("GET", "/state")}")
+    }
+
+    @Test
+    fun `records, detects and makes clips`() {
+        assumeTrue(stream != null)
+        val (address, path) = stream.split("/", limit = 2)
+        val camera = Camera(
+            id = "live-check",
+            name = "Live check",
+            host = address.substringBefore(':'),
+            port = address.substringAfter(':').toInt(),
+            username = "",
+            customPath = path,
+            detect = true,
+            motion = MotionSettings(on = true),
+            alerts = AlertSettings(on = true),
+            record = RecordSettings(length = 5),
+        )
+        page("POST", "/pairing")
+        val code = JSONObject(page("GET", "/setup")).getString("code")
+        val client = ServerClient(ServerClient.pair("127.0.0.1", code, "Live check"))
+        val start = System.currentTimeMillis()
+        client.put(camera)
+        waitFor("recording", 40) { client.state().cameras.find { it.id == camera.id && it.recording && it.detecting } }
+        val event = client.news(start, 60).second.first()
+        println("Detected ${event.message}")
+        assertTrue(event.alert)
+        val photo = ImageIO.read(client.photo(event.id).inputStream())
+        assertTrue(photo.width > 100)
+        waitFor("clip", 150) { client.event(event.id).takeIf { it.clip } }
+        val clip = client.open("GET", ServerClient.clipPath(event.id)).inputStream.use { it.readBytes() }
+        val file = File.createTempFile("clip", ".mp4").apply { writeBytes(clip) }
+        assertTrue(Library.isWhole(file))
+        // Players ask for parts.
+        val part = client.open("GET", ServerClient.clipPath(event.id), range = "bytes=4-7")
+        assertEquals(206, part.responseCode)
+        assertEquals("ftyp", part.inputStream.use { it.readBytes() }.toString(Charsets.US_ASCII))
+        val segment = client.segments(camera.id, start, Long.MAX_VALUE / 2).first()
+        // The time in the file's name must be the real one, whatever the PC's time zone.
+        assertTrue("${segment.start} is not near $start", segment.start in start - 5_000..start + 120_000)
+        assertTrue(segment.end - segment.start in 1_000..90_000)
+        println("Clip of ${clip.size / 1024} KB, first recording ${(segment.end - segment.start) / 1000} s")
+        client.removeCamera(camera.id)
+        client.unpair()
+    }
+}

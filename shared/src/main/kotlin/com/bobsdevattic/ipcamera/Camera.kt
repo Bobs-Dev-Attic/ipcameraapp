@@ -106,6 +106,29 @@ data class Camera(
         it.copy(record = it.record.copy(background = on))
     }
 
+    /** Handed over to the server on a PC, which detects something in any case. The phone can then rest. */
+    fun onPc(): Camera = copy(
+        detect = detect || !motion.on,
+        alerts = alerts.copy(on = true),
+        record = record.copy(background = false),
+    )
+
+    /** Without what only matters on the phone's screen, so that changing that does not interrupt the server. */
+    fun forServer(): Camera {
+        val default = Camera(name = "", host = "")
+        return copy(
+            preview = default.preview,
+            liveStream = default.liveStream,
+            soundOn = default.soundOn,
+            preferUdp = default.preferUdp,
+            bufferMs = default.bufferMs,
+            ptz = default.ptz,
+            detectModel = default.detectModel,
+            detectCount = default.detectCount,
+            sounds = default.sounds,
+        )
+    }
+
     /** Whether [WatchService] does the recording, instead of the screens that show the camera. */
     val watched: Boolean get() = reacts && record.background
 
@@ -126,10 +149,13 @@ data class Camera(
         }
 
     /** [variant] counts through [spellings]. The returned URL contains the password: never log or display it. */
-    fun rtspUrl(stream: StreamType, variant: Int = 0): String {
-        if (customPath.isNotBlank()) return url(customPath.trim().removePrefix("/"))
+    fun rtspUrl(stream: StreamType, variant: Int = 0): String = url(streamPath(stream, variant))
+
+    /** The part of [rtspUrl] after the address, which holds no login. */
+    fun streamPath(stream: StreamType, variant: Int = 0): String {
+        if (customPath.isNotBlank()) return customPath.trim().removePrefix("/")
         val spelling = spellings[variant.mod(spellings.size)]
-        return url(spelling.brand.path(channel, stream, spelling.variant))
+        return spelling.brand.path(channel, stream, spelling.variant)
     }
 
     /** Plays a Lorex or Dahua camera's own recording. The URL contains the password, as in [rtspUrl]. */

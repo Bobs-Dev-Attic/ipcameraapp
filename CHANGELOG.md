@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org): new features raise the middle number,
 fixes the last one.
 
+## 0.30.0 - 2026-12-26
+
+- New: a server for Windows 11 that records the cameras around the clock and does the detection in the phone's place. Install `IPCameraServer-Setup.exe` from the release, then connect the phone under **Windows server** in the menu
+- The PC uses each camera's own detection settings, zones, trip wires and motion settings, and always the more accurate detection model
+- Alerts with photos come from the PC while the phone is on the home network, also with the app closed
+- Recordings has a **PC** tab with the detections and the recordings around the clock
+- Not on the PC yet: detection of sounds
+
 ## 0.29.0 - 2026-12-26
 
 - Trip wires: draw up to four lines across a camera's picture. Objects then save clips and send alerts only when they cross a line, both ways or just one way

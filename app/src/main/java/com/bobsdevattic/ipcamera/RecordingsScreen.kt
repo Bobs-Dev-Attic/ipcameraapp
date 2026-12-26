@@ -46,6 +46,12 @@ import kotlin.concurrent.thread
 private val TIME = DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM)
 private val DAY = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
+private enum class Place(val label: String, val icon: Int) {
+    PC("PC", R.drawable.ic_desktop_windows),
+    PHONE("This phone", R.drawable.ic_smartphone),
+    CARD("Memory card", R.drawable.ic_sd),
+}
+
 /** What detections on [camera] saved on this phone, and what is on its memory card, one day at a time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,7 +61,8 @@ fun RecordingsScreen(
     onSaveClips: (Camera) -> Unit,
     onBack: () -> Unit,
 ) {
-    var onCard by rememberSaveable { mutableStateOf(false) }
+    var place by rememberSaveable { mutableStateOf(if (Pc.watches(camera.id)) Place.PC else Place.PHONE) }
+    val onCard = place == Place.CARD
     // The card is only read once its tab has been opened.
     var cardWanted by remember { mutableStateOf(onCard) }
     var open by remember { mutableStateOf<SavedFile?>(null) }
@@ -70,6 +77,8 @@ fun RecordingsScreen(
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<Recording?>(null) }
+    var openEvent by remember { mutableStateOf<ServerEvent?>(null) }
+    var playingPc by remember { mutableStateOf<List<ServerSegment>?>(null) }
     // Each tab has its own, as the card knows much less about its recordings.
     var phoneFilter by remember { mutableStateOf(ClipFilter()) }
     var cardFilter by remember { mutableStateOf(ClipFilter()) }
@@ -101,6 +110,25 @@ fun RecordingsScreen(
         return
     }
 
+    openEvent?.let {
+        PcClipViewer(it, camera) { openEvent = null }
+        return
+    }
+
+    val client = Pc.client
+    playingPc?.takeIf { client != null }?.let { hour ->
+        BackHandler { playingPc = null }
+        val start = localTime(hour.first().start)
+        RecordingPlayer(
+            camera,
+            remember(hour) { Recording(start, localTime(hour.last().end), emptyList()) },
+            title = "${day.format(DAY)}, ${start.format(TIME)}",
+            onClose = { playingPc = null },
+            from = { pcRecording(checkNotNull(client), camera.id, hour) },
+        )
+        return
+    }
+
     playing?.let {
         BackHandler { playing = null }
         RecordingPlayer(
@@ -124,24 +152,24 @@ fun RecordingsScreen(
             }
             if (onCard) IconAction(R.drawable.ic_refresh, "Refresh", enabled = !loading) { round++ }
         }
-        if (camera.hasRecordings) PrimaryTabRow(selectedTabIndex = if (onCard) 1 else 0) {
-            Tab(
-                selected = !onCard,
-                onClick = { onCard = false },
-                text = { Text("This phone") },
-                icon = { Icon(painterResource(R.drawable.ic_smartphone), contentDescription = null) },
-            )
-            Tab(
-                selected = onCard,
-                onClick = {
-                    onCard = true
-                    cardWanted = true
-                },
-                text = { Text("Memory card") },
-                icon = { Icon(painterResource(R.drawable.ic_sd), contentDescription = null) },
-            )
+        val places = listOfNotNull(Place.PC.takeIf { Pc.watches(camera.id) }, Place.PHONE, Place.CARD.takeIf { camera.hasRecordings })
+        if (places.size > 1) PrimaryTabRow(selectedTabIndex = places.indexOf(place).coerceAtLeast(0)) {
+            for (each in places) {
+                Tab(
+                    selected = place == each,
+                    onClick = {
+                        place = each
+                        if (each == Place.CARD) cardWanted = true
+                    },
+                    text = { Text(each.label) },
+                    icon = { Icon(painterResource(each.icon), contentDescription = null) },
+                )
+            }
         }
-        if (!onCard) {
+        if (place == Place.PC) {
+            DayPicker(day) { day = it }
+            PcRecordings(camera, day, onOpen = { openEvent = it }, onPlay = { playingPc = it })
+        } else if (!onCard) {
             SavedList(listOf(camera), camera, phoneFilter, { phoneFilter = it }, onEdit, onSaveClips) { open = it }
         } else {
             DayPicker(day) { day = it }
