@@ -233,7 +233,7 @@ private fun Connected(client: ServerClient, cameras: List<Camera>, onChange: (Ca
     Text(
         "The PC gets the camera's address, password and detection settings, and learns when you change them. It looks for " +
             "objects and motion, but does not listen for sounds yet. The phone itself then no longer saves or sends " +
-            "alerts for these cameras.",
+            "alerts for these cameras. If you take a camera back, turn closed-app detection on again in its menu.",
         style = MaterialTheme.typography.bodySmall,
     )
 
